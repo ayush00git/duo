@@ -32,7 +32,7 @@ An earlier session brings back the two chats that were side by side, even if you
 | --- | --- |
 | click or `ctrl+]` | switch side |
 | `ctrl+\` | zoom: one side in full width, or back to both |
-| `ctrl+6` | ask both |
+| `ctrl+6` | type to both, or back to one |
 | `ctrl+q` | quit both |
 
 ## Features
@@ -41,17 +41,19 @@ An earlier session brings back the two chats that were side by side, even if you
 
 Just say so, for example "ask Codex to review this". The message shows up in the other app's chat, and the answer comes back the same way.
 
+A message waits until the other app's input box is open and empty, so it never mixes with your own text or answers a question for you.
+
 ### They see each other's screen
 
 Ask Claude "do you agree with what Codex just said?" and it looks at Codex's side before it answers, without interrupting it. It works the other way round too.
 
 They see what is visible at that moment, so scroll to the part you mean first.
 
-### Ask both at once
+### Type to both at once
 
-Press `ctrl+6` and type once. Claude and Codex get the same question at the same time, so you can compare two independent answers.
+Press `ctrl+6` and what you type goes into both input boxes as you type it. Claude and Codex get the same question at the same time, so you can compare two independent answers.
 
-A message never mixes with your own text and never answers a question for you: it waits until the app's input box is open and empty.
+While one of them is asking you something, only the side you are on gets your keys, so you can't approve anything by accident.
 
 ### Notifications
 
