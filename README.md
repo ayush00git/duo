@@ -6,13 +6,21 @@ Claude Code and Codex, side by side in one terminal. Both are the real apps, wit
 
 ## Install
 
-You need [Go](https://go.dev/dl/), and [Claude Code](https://code.claude.com/docs) and [Codex](https://github.com/openai/codex) installed and logged in.
+You need [Claude Code](https://code.claude.com/docs) and [Codex](https://github.com/openai/codex) installed and logged in.
+
+```sh
+brew install ayush00git/tap/duo
+```
+
+Or with [Go](https://go.dev/dl/):
 
 ```sh
 go install github.com/ayush00git/duo@latest
 ```
 
-If `duo` is not found afterwards, add `$(go env GOPATH)/bin` to your `PATH`.
+If `duo` is not found after that, add `$(go env GOPATH)/bin` to your `PATH`.
+
+There are also downloads for macOS and Linux on the [releases page](https://github.com/ayush00git/duo/releases).
 
 ## Use
 
