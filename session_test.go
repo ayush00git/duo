@@ -4,8 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -110,5 +114,28 @@ func TestCommands(t *testing.T) {
 	}
 	if a := codexCommand("duo", "s", "/p", "1").Args; a[1] != "resume" || a[len(a)-1] != "1" {
 		t.Errorf("earlier Codex chat: %q", a)
+	}
+}
+
+func TestPicker(t *testing.T) {
+	var all []*session
+	for _, title := range []string{"first", "second", "third"} {
+		all = append(all, &session{Claude: chat{ID: "1", Title: title}, Used: time.Now().Add(-3 * time.Hour)})
+	}
+	p := &picker{sessions: all}
+	p.Update(tea.WindowSizeMsg{Width: 60, Height: 13}) // room for two
+	p.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	p.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	p.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	view := ansi.Strip(p.View().Content)
+	if strings.Contains(view, "first") || !strings.Contains(view, "❯ 3 hours ago\n     ✻  third\n     >_ new chat") {
+		t.Errorf("view:\n%s", view)
+	}
+	if n := strings.Count(view, "\n") + 1; n > 13 {
+		t.Errorf("%d lines don't fit", n)
+	}
+	p.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if p.chosen != all[2] {
+		t.Error("enter chose the wrong session")
 	}
 }

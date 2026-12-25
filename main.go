@@ -26,10 +26,10 @@ func main() {
 		err = serveHook(os.Stdin, os.Args[2])
 	case len(os.Args) == 1:
 		err = run("")
-	case len(os.Args) == 2 && os.Args[1] == "--continue":
+	case len(os.Args) == 2 && (os.Args[1] == "--continue" || os.Args[1] == "--resume"):
 		err = run(os.Args[1])
 	default:
-		err = errors.New("usage: duo [--continue]")
+		err = errors.New("usage: duo [--continue | --resume]")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "duo:", err)
@@ -37,7 +37,8 @@ func main() {
 	}
 }
 
-// run opens a new session, or with "--continue" the last one in this directory.
+// run opens a new session, or an earlier one: "--continue" takes the last one in
+// this directory, "--resume" lets the user choose.
 func run(which string) error {
 	if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
 		return fmt.Errorf("needs a terminal")
@@ -68,6 +69,11 @@ func run(which string) error {
 			return errors.New("no earlier duo session in this folder")
 		}
 		s = earlier[0]
+		if which == "--resume" {
+			if s, err = pickSession(earlier); s == nil {
+				return err
+			}
+		}
 	}
 	self, err := os.Executable()
 	if err != nil {
