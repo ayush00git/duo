@@ -1,4 +1,4 @@
-module duo
+module github.com/ayush00git/duo
 
 go 1.27.5
 
