@@ -34,6 +34,17 @@ Type to either one. To make them work together, just say so, for example "ask Co
 
 A message waits while you have unsent text in the other app's input box, or while that app is asking you for permission.
 
+### Picking up where you left off
+
+```sh
+duo --continue   # open the last session in this folder
+duo --resume     # choose one from a list
+```
+
+Both open Claude and Codex with the two chats that were side by side, also if you changed chats on the way with `/clear`, `/new` or `/resume`. A side you didn't use starts with a new chat.
+
+Your chats stay in `claude --resume` and `codex resume` as well.
+
 ### Reading each other's screen
 
 Claude and Codex can also look at each other's side, without interrupting it. Ask Claude "do you agree with what Codex just said?" and it reads Codex's screen before it answers. It works the other way round too.
