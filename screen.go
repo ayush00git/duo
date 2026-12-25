@@ -18,7 +18,8 @@ type screen struct {
 	panes         [2]*pane
 	focus         int
 	width, height int
-	colors        int // how many of the terminal's two colors are known
+	colors        int  // how many of the terminal's two colors are known
+	away          bool // the user is in another window or tab
 	err           error
 }
 
@@ -91,6 +92,20 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		s.mouse(msg)
 
+	case outputMsg:
+		for _, p := range s.panes {
+			p.needy = p.needy && p.asking()
+		}
+	case tea.BlurMsg:
+		s.away = true
+	case tea.FocusMsg:
+		s.away = false
+	case alertMsg:
+		msg.p.needy = msg.asks
+		if s.away {
+			return s, tea.Notify(alertTitle(msg), summary(msg.text))
+		}
+
 	case copyMsg:
 		return s, tea.SetClipboard(string(msg))
 	case closedMsg:
@@ -152,6 +167,7 @@ func (s *screen) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
+	v.ReportFocus = true
 	v.WindowTitle = "duo"
 	if s.width == 0 {
 		return v
@@ -170,7 +186,11 @@ func (s *screen) View() tea.View {
 		b.WriteString(fit(r, y, right.term.Width()))
 		b.WriteByte('\n')
 	}
-	b.WriteString(dim(ansi.Truncate(help, s.width, "")))
+	footer := dim(help)
+	if other := s.panes[1-s.focus]; other.needy {
+		footer += dim(" · ") + "\x1b[33m" + other.name + " needs you\x1b[m"
+	}
+	b.WriteString(ansi.Truncate(footer, s.width, ""))
 	v.SetContent(b.String())
 
 	p := s.panes[s.focus]
@@ -182,6 +202,19 @@ func (s *screen) View() tea.View {
 		v.Cursor = tea.NewCursor(pos.X, pos.Y)
 	}
 	return v
+}
+
+// alertTitle starts with the app's own sign, because most terminals can't show
+// a picture in a notification.
+func alertTitle(a alertMsg) string {
+	title := "✻ Claude"
+	if a.p.name == "Codex" {
+		title = ">_ Codex"
+	}
+	if a.asks {
+		return title + " needs you"
+	}
+	return title + " finished"
 }
 
 func dim(s string) string { return "\x1b[2m" + s + "\x1b[m" }
