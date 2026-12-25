@@ -155,3 +155,19 @@ func TestDescendants(t *testing.T) {
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+// Codex cuts the instructions off after 247 characters. When the part about
+// answering came later than that, it never sent an answer back.
+func TestInstructionsStart(t *testing.T) {
+	for side, other := range map[string]string{"claude": "Codex", "codex": "Claude"} {
+		out, _ := json.Marshal(answerMCP(side, []byte(`{"jsonrpc":"2.0","id":0,"method":"initialize"}`), func(note) (reply, error) { return reply{}, nil }))
+		var got struct{ Result struct{ Instructions string } }
+		json.Unmarshal(out, &got)
+		start := got.Result.Instructions[:247]
+		for _, want := range []string{"answer messages", "[From " + other + "]", "message_" + strings.ToLower(other), "read_" + strings.ToLower(other)} {
+			if !strings.Contains(start, want) {
+				t.Errorf("%s: %q is not in %q", side, want, start)
+			}
+		}
+	}
+}

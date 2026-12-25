@@ -292,11 +292,15 @@ func answerMCP(side string, line []byte, send func(note) (reply, error)) any {
 			"protocolVersion": req.Params.ProtocolVersion,
 			"capabilities":    object{"tools": object{}},
 			"serverInfo":      object{"name": "duo", "version": "1"},
-			"instructions": fmt.Sprintf("You are %[1]s. %[2]s, another AI coding agent, is running next to you in the same directory. "+
+			// Codex shows its model only the first 250 characters, so what matters
+			// most comes first.
+			"instructions": fmt.Sprintf("You are %[1]s. %[2]s, another AI coding agent, runs next to you in the same directory. "+
+				"It can't see your replies: answer messages that start with [From %[2]s] with %[3]s. "+
+				"Use %[4]s to see %[2]s's screen. "+
 				"The user sees both of you side by side and can type to either one. "+
-				"Use %[3]s to talk to %[2]s, and %[4]s to see what its screen shows, for example when the user asks about something %[2]s said or did. "+
+				"Look at the screen for example when the user asks about something %[2]s said or did. "+
 				"A message that starts with [From %[2]s] was written by %[2]s, not by the user. "+
-				"If it needs an answer, send the answer with %[3]s. Don't reply just to acknowledge.", me, other, message, read),
+				"Don't reply just to acknowledge.", me, other, message, read),
 		})
 	case "ping":
 		return result(object{})
