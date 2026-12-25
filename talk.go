@@ -31,8 +31,10 @@ func claudeCommand(self, socket string) *exec.Cmd {
 	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"duo": map[string]any{"command": self, "args": []string{"mcp", "claude", socket}, "alwaysLoad": true},
 	}})
+	settings, _ := json.Marshal(map[string]any{"hooks": claudeHooks(self, socket)})
 	return exec.Command("claude",
 		"--mcp-config", string(config),
+		"--settings", string(settings),
 		"--allowedTools", "mcp__duo__message_codex,mcp__duo__read_codex")
 }
 
@@ -42,15 +44,22 @@ func codexCommand(self, socket, dir string) *exec.Cmd {
 	return exec.Command("codex",
 		"--no-daemon", // a shared background server would not see these settings
 		"-c", fmt.Sprintf(`projects={%s={trust_level="trusted"}}`, q(dir)),
-		"-c", fmt.Sprintf(`mcp_servers.duo={command=%s,args=["mcp","codex",%s],default_tools_approval_mode="approve"}`, q(self), q(socket)))
+		"-c", fmt.Sprintf(`mcp_servers.duo={command=%s,args=["mcp","codex",%s],default_tools_approval_mode="approve"}`, q(self), q(socket)),
+		// Always notify, since duo decides when to pass it on. See alert.go.
+		"-c", "tui.notifications=true",
+		"-c", `tui.notification_method="osc9"`,
+		"-c", `tui.notification_condition="always"`)
 }
 
 // note is what a "duo mcp" process sends to the running duo: a message in Text,
 // or a request to Read the other screen. With neither, it means that the app has
-// just started its MCP servers.
+// just started its MCP servers. A "duo hook" process sends an Alert, which Asks
+// the user something or says that the app has finished.
 type note struct {
 	From, Text string
 	Read       bool
+	Alert      string
+	Asks       bool
 }
 
 // reply is the answer to a note.
@@ -88,6 +97,10 @@ func handle(n note, claude, codex *pane) reply {
 	from, to := claude, codex
 	if n.From == "codex" {
 		from, to = codex, claude
+	}
+	if n.Alert != "" {
+		from.claudeAlert(n.Alert, n.Asks)
+		return reply{}
 	}
 	if n.Text == "" && !n.Read {
 		if from == claude {

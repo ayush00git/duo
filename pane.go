@@ -27,6 +27,7 @@ type pane struct {
 	term   *cvt.SafeEmulator
 	notify func(tea.Msg)
 	inbox  chan string // messages from the other app
+	needy  bool        // asks the user something; only used by the screen
 
 	mu   sync.Mutex
 	cmd  *exec.Cmd
@@ -45,6 +46,11 @@ func newPane(name string, cmd *exec.Cmd) *pane {
 	p.term.SetCallbacks(cvt.Callbacks{
 		WriteClipboard: func(_ byte, data []byte) {
 			go p.notify(copyMsg(data)) // the terminal is locked here, so don't wait
+		},
+		Notify: func(title, body string) {
+			if name == "Codex" { // for Claude, see claudeHooks
+				go p.codexAlert(strings.TrimSpace(title + " " + body))
+			}
 		},
 	})
 	return p

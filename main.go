@@ -17,10 +17,13 @@ import (
 
 func main() {
 	var err error
-	if len(os.Args) == 4 && os.Args[1] == "mcp" {
-		// Started by Claude Code and Codex, not by the user. See talk.go.
+	switch {
+	// These two are started by Claude Code and Codex, not by the user.
+	case len(os.Args) == 4 && os.Args[1] == "mcp": // see talk.go
 		err = serveMCP(os.Args[2], os.Args[3])
-	} else {
+	case len(os.Args) == 3 && os.Args[1] == "hook": // see alert.go
+		err = serveHook(os.Stdin, os.Args[2])
+	default:
 		err = run()
 	}
 	if err != nil {
