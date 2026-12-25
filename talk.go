@@ -27,39 +27,53 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func claudeCommand(self, socket string) *exec.Cmd {
+// claudeCommand and codexCommand open the chat with the given ID, or a new one
+// if it is empty.
+func claudeCommand(self, socket, chat string) *exec.Cmd {
 	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"duo": map[string]any{"command": self, "args": []string{"mcp", "claude", socket}, "alwaysLoad": true},
 	}})
 	settings, _ := json.Marshal(map[string]any{"hooks": claudeHooks(self, socket)})
-	return exec.Command("claude",
+	args := []string{
 		"--mcp-config", string(config),
 		"--settings", string(settings),
-		"--allowedTools", "mcp__duo__message_codex,mcp__duo__read_codex")
+		"--allowedTools", "mcp__duo__message_codex,mcp__duo__read_codex",
+	}
+	if chat != "" {
+		args = append(args, "--resume", chat)
+	}
+	return exec.Command("claude", args...)
 }
 
-func codexCommand(self, socket, dir string) *exec.Cmd {
+func codexCommand(self, socket, dir, chat string) *exec.Cmd {
 	// The settings are TOML. JSON strings are valid TOML strings.
 	q := func(s string) string { b, _ := json.Marshal(s); return string(b) }
-	return exec.Command("codex",
+	args := []string{
 		"--no-daemon", // a shared background server would not see these settings
 		"-c", fmt.Sprintf(`projects={%s={trust_level="trusted"}}`, q(dir)),
 		"-c", fmt.Sprintf(`mcp_servers.duo={command=%s,args=["mcp","codex",%s],default_tools_approval_mode="approve"}`, q(self), q(socket)),
 		// Always notify, since duo decides when to pass it on. See alert.go.
 		"-c", "tui.notifications=true",
 		"-c", `tui.notification_method="osc9"`,
-		"-c", `tui.notification_condition="always"`)
+		"-c", `tui.notification_condition="always"`,
+		"-c", codexTitles, // see session.go
+	}
+	if chat != "" {
+		args = append([]string{"resume"}, append(args, chat)...)
+	}
+	return exec.Command("codex", args...)
 }
 
 // note is what a "duo mcp" process sends to the running duo: a message in Text,
 // or a request to Read the other screen. With neither, it means that the app has
 // just started its MCP servers. A "duo hook" process sends an Alert, which Asks
-// the user something or says that the app has finished.
+// the user something or says that the app has finished, or the Chat that is open.
 type note struct {
 	From, Text string
 	Read       bool
 	Alert      string
 	Asks       bool
+	Chat       chat
 }
 
 // reply is the answer to a note.
@@ -70,7 +84,7 @@ type reply struct {
 
 // listen receives notes. Claude Code starts its MCP servers only after the user
 // trusts the folder, so its first note is also the go-ahead to start Codex.
-func listen(socket string, claude, codex *pane) error {
+func listen(socket string, claude, codex *pane, s *session) error {
 	l, err := net.Listen("unix", socket)
 	if err != nil {
 		return err
@@ -85,7 +99,7 @@ func listen(socket string, claude, codex *pane) error {
 				defer c.Close()
 				var n note
 				if json.NewDecoder(c).Decode(&n) == nil {
-					json.NewEncoder(c).Encode(handle(n, claude, codex))
+					json.NewEncoder(c).Encode(handle(n, claude, codex, s))
 				}
 			}()
 		}
@@ -93,10 +107,14 @@ func listen(socket string, claude, codex *pane) error {
 	return nil
 }
 
-func handle(n note, claude, codex *pane) reply {
+func handle(n note, claude, codex *pane, s *session) reply {
 	from, to := claude, codex
 	if n.From == "codex" {
 		from, to = codex, claude
+	}
+	if n.Chat.ID != "" {
+		s.claudeChat(n.Chat)
+		return reply{}
 	}
 	if n.Alert != "" {
 		from.claudeAlert(n.Alert, n.Asks)

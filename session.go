@@ -1,0 +1,169 @@
+package main
+
+// How duo remembers which Claude and Codex chats belong together.
+//
+// Each run of duo keeps one small file with the chat that is open on either
+// side. The apps can switch chats at any time (/clear, /new, /resume), so duo
+// follows along: Claude Code reports its chat through hooks, see alert.go, and
+// Codex shows its chat in the window title, which nobody sees inside duo. The
+// chats themselves are kept by the apps.
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+)
+
+// chat is a conversation in one of the apps. It has no ID until the user has
+// said something, because the apps don't save empty chats.
+type chat struct {
+	ID    string
+	Title string
+	File  string `json:",omitempty"` // where Claude Code keeps it
+}
+
+// session is a pair of chats that were open side by side.
+type session struct {
+	Dir           string
+	Claude, Codex chat
+	Used          time.Time
+
+	mu     sync.Mutex
+	path   string
+	window string // the chat's name in Claude Code's window title
+	empty  string // the ID of a Codex chat without messages
+}
+
+func sessionsDir() (string, error) {
+	config, err := os.UserConfigDir()
+	return filepath.Join(config, "duo", "sessions"), err
+}
+
+func newSession(store, dir string) *session {
+	return &session{Dir: dir, path: filepath.Join(store, time.Now().Format("20060102-150405.000000")+".json")}
+}
+
+// loadSessions returns the sessions of a directory, last used first.
+func loadSessions(store, dir string) ([]*session, error) {
+	files, err := filepath.Glob(filepath.Join(store, "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	var all []*session
+	for _, path := range files {
+		s := &session{path: path}
+		data, err := os.ReadFile(path)
+		if err != nil || json.Unmarshal(data, s) != nil || s.Dir != dir {
+			continue
+		}
+		if _, err := os.Stat(s.Claude.File); errors.Is(err, os.ErrNotExist) {
+			s.Claude = chat{} // Claude Code deletes old chats
+		}
+		if s.Claude.ID != "" || s.Codex.ID != "" {
+			all = append(all, s)
+		}
+	}
+	slices.SortFunc(all, func(a, b *session) int { return b.Used.Compare(a.Used) })
+	return all, nil
+}
+
+// save writes the session down as used just now. The caller holds s.mu.
+func (s *session) save() {
+	if s.Claude.ID == "" && s.Codex.ID == "" {
+		return
+	}
+	s.Used = time.Now()
+	data, _ := json.MarshalIndent(s, "", "  ")
+	os.MkdirAll(filepath.Dir(s.path), 0o700)
+	if os.WriteFile(s.path+".new", data, 0o600) == nil {
+		os.Rename(s.path+".new", s.path)
+	}
+}
+
+func (s *session) touch() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.save()
+}
+
+// claudeChat takes the chat that Claude Code reports. Its title is what the
+// user just said, which only names a chat that is new.
+func (s *session) claudeChat(c chat) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c.ID == s.Claude.ID {
+		c.Title = s.Claude.Title
+	} else if c.Title == "" {
+		c.Title = s.window
+	}
+	s.Claude = c
+	s.save()
+}
+
+// claudeTitle takes Claude Code's window title: a sign, then the chat's name.
+func (s *session) claudeTitle(title string) {
+	title = strings.TrimLeftFunc(title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if title == "Claude Code" { // has no name yet
+		title = ""
+	}
+	s.window = title
+	if title != "" && title != s.Claude.Title && s.Claude.ID != "" {
+		s.Claude.Title = title
+		s.save()
+	}
+}
+
+// codexTitles makes Codex show its chat as "<start of the ID>... | <name>". The
+// name of a chat without messages is its full ID.
+const codexTitles = `tui.terminal_title=["thread-id","thread-title"]`
+
+var codexTitle = regexp.MustCompile(`^([0-9a-f-]{20,})\.\.\. \| (.+)$`)
+
+func (s *session) codexTitle(title string) {
+	m := codexTitle.FindStringSubmatch(title)
+	if m == nil {
+		return
+	}
+	start, name := m[1], m[2]
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.HasPrefix(name, start) {
+		s.empty = name
+		return
+	}
+	id := ""
+	for _, known := range []string{s.Codex.ID, s.empty, savedCodexChat(start)} {
+		if id == "" && strings.HasPrefix(known, start) {
+			id = known
+		}
+	}
+	if c := (chat{ID: id, Title: name}); id != "" && c != s.Codex {
+		s.Codex = c
+		s.save()
+	}
+}
+
+// savedCodexChat finds the full ID of a chat that was opened with /resume. It
+// is at the end of the file name.
+func savedCodexChat(start string) string {
+	home := os.Getenv("CODEX_HOME")
+	if home == "" {
+		user, _ := os.UserHomeDir()
+		home = filepath.Join(user, ".codex")
+	}
+	files, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "*-"+start+"*.jsonl"))
+	if len(files) != 1 {
+		return ""
+	}
+	name := strings.TrimSuffix(filepath.Base(files[0]), ".jsonl")
+	return name[strings.Index(name, start):]
+}

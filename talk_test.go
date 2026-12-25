@@ -90,17 +90,17 @@ func TestText(t *testing.T) {
 func TestHandle(t *testing.T) {
 	claude, codex := newPane("Claude", nil), newPane("Codex", nil)
 	claude.term.Write([]byte("Claude was here"))
-	if r := handle(note{From: "codex", Read: true}, claude, codex); !r.Failed {
+	if r := handle(note{From: "codex", Read: true}, claude, codex, nil); !r.Failed {
 		t.Errorf("read a Claude that is not running: %+v", r)
 	}
 	claude.pty = os.Stdin // counts as started
-	if r := handle(note{From: "codex", Read: true}, claude, codex); r.Failed || !strings.HasSuffix(r.Text, "Claude was here") {
+	if r := handle(note{From: "codex", Read: true}, claude, codex, nil); r.Failed || !strings.HasSuffix(r.Text, "Claude was here") {
 		t.Errorf("read: %+v", r)
 	}
 	if len(claude.inbox) != 0 {
 		t.Error("reading the screen sent a message")
 	}
-	if r := handle(note{From: "codex", Text: "hi"}, claude, codex); r.Failed || <-claude.inbox != "[From Codex] hi" {
+	if r := handle(note{From: "codex", Text: "hi"}, claude, codex, nil); r.Failed || <-claude.inbox != "[From Codex] hi" {
 		t.Errorf("message: %+v", r)
 	}
 }

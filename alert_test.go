@@ -15,6 +15,8 @@ func TestReadHook(t *testing.T) {
 		`{"hook_event_name":"PermissionRequest","tool_name":"mcp__x__y","tool_input":{"n":1}}`:                                              {Alert: "Wants to use mcp__x__y", Asks: true},
 		`{"hook_event_name":"PermissionRequest","tool_name":"ExitPlanMode","tool_input":{"plan":"..."}}`:                                    {Alert: "The plan is ready for you to review", Asks: true},
 		`{"hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Tabs or spaces?"}]}}`: {Alert: "Tabs or spaces?", Asks: true},
+		`{"hook_event_name":"UserPromptSubmit","session_id":"1","transcript_path":"/c/1.jsonl","prompt":"fix it"}`:                          {Chat: chat{"1", "fix it", "/c/1.jsonl"}},
+		`{"hook_event_name":"SessionStart","source":"resume","session_id":"1","transcript_path":"/c/1.jsonl"}`:                              {Chat: chat{"1", "", "/c/1.jsonl"}},
 	} {
 		want.From = "claude"
 		if got, err := readHook(strings.NewReader(in)); err != nil || got != want {

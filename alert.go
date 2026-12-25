@@ -25,12 +25,17 @@ type alertMsg struct {
 // claudeHooks is the part of Claude Code's settings that calls serveHook.
 func claudeHooks(self, socket string) map[string]any {
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-	run := []any{map[string]any{"hooks": []any{map[string]any{
-		"type":    "command",
-		"command": quote(self) + " hook " + quote(socket),
-		"async":   true, // never slow Claude down
-	}}}}
-	return map[string]any{"Stop": run, "PermissionRequest": run}
+	run := func(matcher string) any {
+		return []any{map[string]any{"matcher": matcher, "hooks": []any{map[string]any{
+			"type":    "command",
+			"command": quote(self) + " hook " + quote(socket),
+			"async":   true, // never slow Claude down
+		}}}}
+	}
+	return map[string]any{
+		"Stop": run(""), "PermissionRequest": run(""), // see alertMsg
+		"SessionStart": run("resume|fork"), "UserPromptSubmit": run(""), // see session.go
+	}
 }
 
 // serveHook reads what happened from Claude Code and tells the running duo.
@@ -44,10 +49,13 @@ func serveHook(in io.Reader, socket string) error {
 
 func readHook(in io.Reader) (note, error) {
 	var h struct {
-		Event string `json:"hook_event_name"`
-		Last  string `json:"last_assistant_message"`
-		Tool  string `json:"tool_name"`
-		Input struct {
+		Event  string `json:"hook_event_name"`
+		Chat   string `json:"session_id"`
+		File   string `json:"transcript_path"`
+		Prompt string
+		Last   string `json:"last_assistant_message"`
+		Tool   string `json:"tool_name"`
+		Input  struct {
 			Command   string
 			FilePath  string `json:"file_path"`
 			URL       string
@@ -56,6 +64,9 @@ func readHook(in io.Reader) (note, error) {
 	}
 	if err := json.NewDecoder(in).Decode(&h); err != nil {
 		return note{}, err
+	}
+	if h.Event == "SessionStart" || h.Event == "UserPromptSubmit" {
+		return note{From: "claude", Chat: chat{ID: h.Chat, Title: summary(h.Prompt), File: h.File}}, nil
 	}
 	n := note{From: "claude", Alert: h.Last, Asks: h.Event == "PermissionRequest"}
 	if n.Asks {

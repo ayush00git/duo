@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,8 +24,12 @@ func main() {
 		err = serveMCP(os.Args[2], os.Args[3])
 	case len(os.Args) == 3 && os.Args[1] == "hook": // see alert.go
 		err = serveHook(os.Stdin, os.Args[2])
+	case len(os.Args) == 1:
+		err = run("")
+	case len(os.Args) == 2 && os.Args[1] == "--continue":
+		err = run(os.Args[1])
 	default:
-		err = run()
+		err = errors.New("usage: duo [--continue]")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "duo:", err)
@@ -32,10 +37,8 @@ func main() {
 	}
 }
 
-func run() error {
-	if len(os.Args) > 1 {
-		return fmt.Errorf("just type duo, it takes no arguments")
-	}
+// run opens a new session, or with "--continue" the last one in this directory.
+func run(which string) error {
 	if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
 		return fmt.Errorf("needs a terminal")
 	}
@@ -51,6 +54,21 @@ func run() error {
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return err
 	}
+	store, err := sessionsDir()
+	if err != nil {
+		return err
+	}
+	s := newSession(store, dir)
+	if which != "" {
+		earlier, err := loadSessions(store, dir)
+		if err != nil {
+			return err
+		}
+		if len(earlier) == 0 {
+			return errors.New("no earlier duo session in this folder")
+		}
+		s = earlier[0]
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -62,13 +80,20 @@ func run() error {
 	defer os.RemoveAll(tmp)
 	socket := filepath.Join(tmp, "s")
 
-	claude := newPane("Claude", claudeCommand(self, socket))
-	codex := newPane("Codex", codexCommand(self, socket, dir))
+	claude := newPane("Claude", claudeCommand(self, socket, s.Claude.ID))
+	codex := newPane("Codex", codexCommand(self, socket, dir, s.Codex.ID))
+	claude.title = s.claudeTitle
+	codex.title = s.codexTitle
 	screen := newScreen(claude, codex)
 	program := tea.NewProgram(screen)
-	claude.notify = program.Send
-	codex.notify = program.Send
-	if err := listen(socket, claude, codex); err != nil {
+	notify := func(msg tea.Msg) {
+		if _, ok := msg.(alertMsg); ok {
+			s.touch()
+		}
+		program.Send(msg)
+	}
+	claude.notify, codex.notify = notify, notify
+	if err := listen(socket, claude, codex, s); err != nil {
 		return err
 	}
 	hangup := make(chan os.Signal, 1)
