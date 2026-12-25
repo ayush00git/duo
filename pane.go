@@ -26,6 +26,7 @@ type pane struct {
 	name   string
 	term   *cvt.SafeEmulator
 	notify func(tea.Msg)
+	inbox  chan string // messages from the other app
 
 	mu   sync.Mutex
 	cmd  *exec.Cmd
@@ -35,10 +36,11 @@ type pane struct {
 
 func newPane(name string, cmd *exec.Cmd) *pane {
 	p := &pane{
-		name: name,
-		term: cvt.NewSafeEmulator(80, 24),
-		cmd:  cmd,
-		done: make(chan struct{}),
+		name:  name,
+		term:  cvt.NewSafeEmulator(80, 24),
+		inbox: make(chan string, 100),
+		cmd:   cmd,
+		done:  make(chan struct{}),
 	}
 	p.term.SetCallbacks(cvt.Callbacks{
 		WriteClipboard: func(_ byte, data []byte) {
@@ -86,6 +88,7 @@ func (p *pane) start() error {
 		close(p.done)
 		p.notify(closedMsg{p})
 	}()
+	go p.deliver()
 	return nil
 }
 
