@@ -4,15 +4,14 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/cvt"
 	"github.com/charmbracelet/x/ansi"
 )
 
 const (
-	help    = ` ctrl+] switch · ctrl+\ zoom · ctrl+6 ask both · ctrl+q quit`
-	askHelp = " enter ask both · shift+enter new line · esc cancel"
+	help     = ` ctrl+] switch · ctrl+\ zoom · ctrl+6 type to both · ctrl+q quit`
+	bothHelp = " · ctrl+6 back to one · ctrl+q quit"
 )
 
 type colorTimeoutMsg struct{}
@@ -21,9 +20,8 @@ type colorTimeoutMsg struct{}
 type screen struct {
 	panes         [2]*pane
 	focus         int
-	zoom          bool           // only show the side in focus
-	asking        bool           // the box for asking both is open
-	ask           textarea.Model // the text in that box
+	zoom          bool // only show the side in focus
+	both          bool // what the user types goes to both sides
 	width, height int
 	colors        int  // how many of the terminal's two colors are known
 	away          bool // the user is in another window or tab
@@ -31,7 +29,7 @@ type screen struct {
 }
 
 func newScreen(left, right *pane) *screen {
-	return &screen{panes: [2]*pane{left, right}, ask: newAskBox()}
+	return &screen{panes: [2]*pane{left, right}}
 }
 
 func (s *screen) Init() tea.Cmd {
@@ -65,7 +63,6 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for _, p := range s.panes {
 			p.term.SetDefaultBackgroundColor(msg.Color)
 		}
-		s.ask.SetStyles(textarea.DefaultStyles(msg.IsDark()))
 		s.colors++
 		return s, s.begin()
 	case tea.ForegroundColorMsg:
@@ -83,28 +80,22 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+q":
 			return s, tea.Quit
 		case "ctrl+]":
-			s.asking = false
+			s.both = false
 			s.switchTo(1 - s.focus)
 		case `ctrl+\`:
 			s.zoom = !s.zoom
 			s.layout()
 		case "ctrl+6", "ctrl+^": // the same key, as newer and older terminals send it
-			s.asking = !s.asking && s.panes[0].running() && s.panes[1].running()
+			s.both = !s.both && s.panes[0].running() && s.panes[1].running()
 		case "ctrl+z":
 			// Would suspend the app with no shell around to bring it back.
 		default:
-			if s.asking {
-				return s, s.askKey(msg)
-			}
-			if p.running() {
+			for _, p := range s.typingTo() {
 				p.term.SendKey(cvt.KeyPressEvent(msg))
 			}
 		}
 	case tea.PasteMsg:
-		if s.asking {
-			return s, s.askKey(msg)
-		}
-		if p.running() {
+		for _, p := range s.typingTo() {
 			p.term.Paste(msg.Content)
 		}
 	case tea.MouseMsg:
@@ -127,6 +118,7 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case copyMsg:
 		return s, tea.SetClipboard(string(msg))
 	case closedMsg:
+		s.both = false
 		if !s.panes[0].running() && !s.panes[1].running() {
 			return s, tea.Quit
 		}
@@ -135,6 +127,19 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return s, nil
+}
+
+// typingTo returns the sides that get what the user types. While an app asks a
+// question that is only the side in focus, so that text meant for both can't
+// answer it.
+func (s *screen) typingTo() []*pane {
+	if s.both && !s.panes[0].needy && !s.panes[1].needy {
+		return s.panes[:]
+	}
+	if p := s.panes[s.focus]; p.running() {
+		return []*pane{p}
+	}
+	return nil
 }
 
 // layout gives each side its half, or all of the width when zoomed. That goes
@@ -147,7 +152,6 @@ func (s *screen) layout() {
 	}
 	s.panes[0].resize(max(1, left), max(1, s.height-1))
 	s.panes[1].resize(max(1, right), max(1, s.height-1))
-	s.ask.SetWidth(max(1, s.width-1))
 }
 
 func (s *screen) switchTo(side int) {
@@ -171,7 +175,7 @@ func (s *screen) mouse(msg tea.MouseMsg) {
 		if m.X == split || m.Y >= s.height-1 {
 			return
 		}
-		s.asking = false
+		s.both = false
 		s.switchTo(side)
 	case tea.MouseMotionMsg, tea.MouseReleaseMsg:
 		side = s.focus
@@ -210,19 +214,13 @@ func (s *screen) View() tea.View {
 	p, other := s.panes[s.focus], s.panes[1-s.focus]
 	rows := s.rows()
 	footer := dim(help)
+	if s.both {
+		footer = " typing to both" + dim(bothHelp)
+	}
 	if other.needy {
 		footer += dim(" · ") + "\x1b[33m" + other.name + " needs you\x1b[m"
 	}
-	if s.asking {
-		// The box covers the bottom of both sides.
-		box := append([]string{dim(strings.Repeat("─", s.width))}, strings.Split(s.ask.View(), "\n")...)
-		top := max(0, len(rows)-len(box))
-		rows = append(rows[:top], box...)
-		footer = dim(askHelp)
-		if v.Cursor = s.ask.Cursor(); v.Cursor != nil {
-			v.Cursor.Y += top + 1
-		}
-	} else if p.running() && !p.term.CursorHidden() {
+	if p.running() && !p.term.CursorHidden() {
 		pos := p.term.CursorPosition()
 		if s.focus == 1 && !s.zoom {
 			pos.X += s.panes[0].term.Width() + 1
