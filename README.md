@@ -66,3 +66,7 @@ When you are in another window or tab, duo tells you when Claude or Codex finish
 While you are in duo, the bottom line shows if the other side is waiting for you.
 
 This needs a terminal that can show notifications, such as Ghostty, iTerm2, kitty or WezTerm.
+
+## License
+
+[Apache 2.0](LICENSE)
