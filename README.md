@@ -33,3 +33,9 @@ A new folder asks once whether you trust it. Your answer covers both apps.
 Type to either one. To make them work together, just say so, for example "ask Codex to review this". The message shows up in the other app's chat, and the answer comes back the same way.
 
 A message waits while you have unsent text in the other app's input box, or while that app is asking you for permission.
+
+### Reading each other's screen
+
+Claude and Codex can also look at each other's side, without interrupting it. Ask Claude "do you agree with what Codex just said?" and it reads Codex's screen before it answers. It works the other way round too.
+
+They see what is visible at that moment, so if you mean something further up, scroll to it first.
