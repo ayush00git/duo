@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const help = " ctrl+] switch side · ctrl+q quit"
+const help = ` ctrl+] switch · ctrl+\ zoom · ctrl+q quit`
 
 type colorTimeoutMsg struct{}
 
@@ -17,6 +17,7 @@ type colorTimeoutMsg struct{}
 type screen struct {
 	panes         [2]*pane
 	focus         int
+	zoom          bool // only show the side in focus
 	width, height int
 	colors        int  // how many of the terminal's two colors are known
 	away          bool // the user is in another window or tab
@@ -51,9 +52,7 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = msg.Width, msg.Height
-		left := max(1, (s.width-1)/2)
-		s.panes[0].resize(left, max(1, s.height-1))
-		s.panes[1].resize(max(1, s.width-1-left), max(1, s.height-1))
+		s.layout()
 		return s, s.begin()
 
 	case tea.BackgroundColorMsg:
@@ -78,6 +77,9 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return s, tea.Quit
 		case "ctrl+]":
 			s.switchTo(1 - s.focus)
+		case `ctrl+\`:
+			s.zoom = !s.zoom
+			s.layout()
 		case "ctrl+z":
 			// Would suspend the app with no shell around to bring it back.
 		default:
@@ -119,6 +121,18 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return s, nil
 }
 
+// layout gives each side its half, or all of the width when zoomed. That goes
+// for the hidden side too, so that switching to it is instant.
+func (s *screen) layout() {
+	left := (s.width - 1) / 2
+	right := s.width - 1 - left
+	if s.zoom {
+		left, right = s.width, s.width
+	}
+	s.panes[0].resize(max(1, left), max(1, s.height-1))
+	s.panes[1].resize(max(1, right), max(1, s.height-1))
+}
+
 func (s *screen) switchTo(side int) {
 	if s.panes[side].running() {
 		s.focus = side
@@ -130,7 +144,9 @@ func (s *screen) switchTo(side int) {
 func (s *screen) mouse(msg tea.MouseMsg) {
 	m := msg.Mouse()
 	side, split := 0, s.panes[0].term.Width()
-	if m.X > split {
+	if s.zoom {
+		side, split = s.focus, -1
+	} else if m.X > split {
 		side = 1
 	}
 	switch msg.(type) {
@@ -173,35 +189,44 @@ func (s *screen) View() tea.View {
 		return v
 	}
 
+	p, other := s.panes[s.focus], s.panes[1-s.focus]
+	rows := s.rows()
+	footer := dim(help)
+	if other.needy {
+		footer += dim(" · ") + "\x1b[33m" + other.name + " needs you\x1b[m"
+	}
+	if p.running() && !p.term.CursorHidden() {
+		pos := p.term.CursorPosition()
+		if s.focus == 1 && !s.zoom {
+			pos.X += s.panes[0].term.Width() + 1
+		}
+		v.Cursor = tea.NewCursor(pos.X, pos.Y)
+	}
+	rows = append(rows, ansi.Truncate(footer, s.width, ""))
+	v.SetContent(strings.Join(rows, "\n"))
+	return v
+}
+
+// rows draws the two sides, or just the one in focus when zoomed.
+func (s *screen) rows() []string {
 	left, right := s.panes[0], s.panes[1]
 	l := strings.Split(left.term.Render(), "\n")
 	r := strings.Split(right.term.Render(), "\n")
 	if !right.started() {
 		r = []string{"", dim(" Codex opens once you trust this folder.")}
 	}
-	var b strings.Builder
-	for y := range s.height - 1 {
-		b.WriteString(fit(l, y, left.term.Width()))
-		b.WriteString(dim("│"))
-		b.WriteString(fit(r, y, right.term.Width()))
-		b.WriteByte('\n')
-	}
-	footer := dim(help)
-	if other := s.panes[1-s.focus]; other.needy {
-		footer += dim(" · ") + "\x1b[33m" + other.name + " needs you\x1b[m"
-	}
-	b.WriteString(ansi.Truncate(footer, s.width, ""))
-	v.SetContent(b.String())
-
-	p := s.panes[s.focus]
-	if p.running() && !p.term.CursorHidden() {
-		pos := p.term.CursorPosition()
-		if s.focus == 1 {
-			pos.X += left.term.Width() + 1
+	rows := make([]string, max(0, s.height-1))
+	for y := range rows {
+		switch {
+		case !s.zoom:
+			rows[y] = fit(l, y, left.term.Width()) + dim("│") + fit(r, y, right.term.Width())
+		case s.focus == 0:
+			rows[y] = fit(l, y, s.width)
+		default:
+			rows[y] = fit(r, y, s.width)
 		}
-		v.Cursor = tea.NewCursor(pos.X, pos.Y)
 	}
-	return v
+	return rows
 }
 
 // alertTitle starts with the app's own sign, because most terminals can't show

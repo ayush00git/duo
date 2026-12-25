@@ -43,3 +43,36 @@ func TestScreenAlerts(t *testing.T) {
 		t.Errorf("bottom line is still %q", footer())
 	}
 }
+
+func twoPanes() (*screen, *pane, *pane) {
+	claude, codex := newPane("Claude", nil), newPane("Codex", nil)
+	claude.pty, codex.pty = os.Stdin, os.Stdin // count as started
+	claude.term.Write([]byte("left side"))
+	codex.term.Write([]byte("right side"))
+	s := newScreen(claude, codex)
+	s.Update(tea.WindowSizeMsg{Width: 101, Height: 12})
+	return s, claude, codex
+}
+
+func TestZoom(t *testing.T) {
+	s, claude, codex := twoPanes()
+	key := func(code rune) { s.Update(tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl}) }
+	first := func() string { return strings.TrimSpace(strings.Split(ansi.Strip(s.View().Content), "\n")[0]) }
+
+	key('\\')
+	if first() != "left side" || claude.term.Width() != 101 {
+		t.Errorf("zoomed on the left: %q, %d wide", first(), claude.term.Width())
+	}
+	key(']')
+	if first() != "right side" || codex.term.Width() != 101 {
+		t.Errorf("zoomed on the right: %q, %d wide", first(), codex.term.Width())
+	}
+	s.Update(tea.MouseClickMsg{X: 3, Y: 3, Button: tea.MouseLeft})
+	if s.focus != 1 {
+		t.Error("a click switched to the hidden side")
+	}
+	key('\\')
+	if !strings.Contains(first(), "│") || claude.term.Width() != 50 || codex.term.Width() != 50 {
+		t.Errorf("back to both: %q", first())
+	}
+}
