@@ -39,3 +39,14 @@ A message waits while you have unsent text in the other app's input box, or whil
 Claude and Codex can also look at each other's side, without interrupting it. Ask Claude "do you agree with what Codex just said?" and it reads Codex's screen before it answers. It works the other way round too.
 
 They see what is visible at that moment, so if you mean something further up, scroll to it first.
+
+### Knowing who needs you
+
+When you are in another window or tab, duo sends you a notification as soon as Claude or Codex finishes or needs an answer, with a short summary:
+
+> **>_ Codex needs you**
+> Approval requested: touch made.txt
+
+While you are in duo there are no notifications. If the side you are not on is waiting for you, the bottom line says so.
+
+This works in terminals that can show notifications, such as Ghostty, iTerm2, kitty and WezTerm.
