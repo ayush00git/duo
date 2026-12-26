@@ -30,16 +30,29 @@ func TestCodexChat(t *testing.T) {
 		title string
 		want  chat
 	}{
-		{"codex", chat{}},
-		{idA[:29] + "... | " + idA, chat{}}, // no messages yet
-		{idA[:29] + "... | Fix the bug", chat{ID: idA, Title: "Fix the bug"}},
-		{idB[:29] + "... | " + idB, chat{ID: idA, Title: "Fix the bug"}}, // after /new
-		{idB[:29] + "... | Go | Rust", chat{ID: idB, Title: "Go | Rust"}},
-		{idC[:29] + "... | Old chat", chat{ID: idC, Title: "Old chat"}}, // after /resume
-		{"0000ae1f-23f8-7913-9a9e-cab02... | Unknown", chat{ID: idC, Title: "Old chat"}},
+		{"Ready", chat{}},
+		{"Ready | " + idA[:29] + "... | " + idA, chat{}}, // no messages yet
+		{"Ready | " + idA[:29] + "... | Fix the bug", chat{ID: idA, Title: "Fix the bug"}},
+		{"Working | " + idB[:29] + "... | " + idB, chat{ID: idA, Title: "Fix the bug"}}, // after /new
+		{"Working | " + idB[:29] + "... | Go | Rust", chat{ID: idB, Title: "Go | Rust"}},
+		{"Ready | " + idC[:29] + "... | Old chat", chat{ID: idC, Title: "Old chat"}}, // after /resume
+		{"Ready | 0000ae1f-23f8-7913-9a9e-cab02... | Unknown", chat{ID: idC, Title: "Old chat"}},
 	} {
 		if s.codexTitle(step.title); s.Codex != step.want {
 			t.Errorf("after %q: got %+v, want %+v", step.title, s.Codex, step.want)
+		}
+	}
+}
+
+func TestWorking(t *testing.T) {
+	for title, want := range map[string]bool{"": false, "Claude Code": false, "✳ Claude Code": false, "✳ Fix bug": false, "◐ Fix bug": true, "◑ Claude Code": true} {
+		if got := claudeWorking(title); got != want {
+			t.Errorf("Claude, %q: got %v", title, got)
+		}
+	}
+	for title, want := range map[string]bool{"": false, "Ready": false, "Ready | 01a2... | Fix bug": false, "Working | 01a2... | Ready": true, "Starting | 01a2... | Fix bug": true} {
+		if got := codexWorking(title); got != want {
+			t.Errorf("Codex, %q: got %v", title, got)
 		}
 	}
 }

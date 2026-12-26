@@ -9,12 +9,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const (
-	help     = ` ctrl+] switch · ctrl+\ zoom · ctrl+6 type to both · ctrl+q quit`
-	bothHelp = " · ctrl+6 back to one · ctrl+q quit"
+type (
+	colorTimeoutMsg struct{}
+	checkMsg        struct{ err error } // checking was turned on or off, or could not be
 )
-
-type colorTimeoutMsg struct{}
 
 // screen shows the two apps with a line between them.
 type screen struct {
@@ -25,11 +23,14 @@ type screen struct {
 	width, height int
 	colors        int  // how many of the terminal's two colors are known
 	away          bool // the user is in another window or tab
+	check         *checker
+	notice        string // shown until the next key
 	err           error
 }
 
 func newScreen(left, right *pane) *screen {
-	return &screen{panes: [2]*pane{left, right}}
+	panes := [2]*pane{left, right}
+	return &screen{panes: panes, check: &checker{panes: panes}}
 }
 
 func (s *screen) Init() tea.Cmd {
@@ -76,6 +77,7 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return s, s.begin()
 
 	case tea.KeyPressMsg:
+		s.notice = ""
 		switch msg.String() {
 		case "ctrl+q":
 			return s, tea.Quit
@@ -87,10 +89,17 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.layout()
 		case "ctrl+6", "ctrl+^": // the same key, as newer and older terminals send it
 			s.both = !s.both && s.panes[0].running() && s.panes[1].running()
+		case "ctrl+2", "ctrl+@", "ctrl+space": // the same key again, see above
+			if s.check.on() || s.panes[0].running() && s.panes[1].running() {
+				return s, func() tea.Msg { return checkMsg{s.check.toggle()} }
+			}
 		case "ctrl+z":
 			// Would suspend the app with no shell around to bring it back.
 		default:
 			for _, p := range s.typingTo() {
+				if msg.Code == tea.KeyEnter && p.boxFilled() {
+					s.check.spoke.Store(true)
+				}
 				p.term.SendKey(cvt.KeyPressEvent(msg))
 			}
 		}
@@ -111,14 +120,20 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.away = false
 	case alertMsg:
 		msg.p.needy = msg.asks
+		msg.p.finished.Store(!msg.asks)
 		if s.away {
 			return s, tea.Notify(alertTitle(msg), summary(msg.text))
 		}
 
+	case checkMsg:
+		if msg.err != nil {
+			s.notice = "cross-check " + msg.err.Error()
+		}
 	case copyMsg:
 		return s, tea.SetClipboard(string(msg))
 	case closedMsg:
 		s.both = false
+		s.check.repo.Store(nil)
 		if !s.panes[0].running() && !s.panes[1].running() {
 			return s, tea.Quit
 		}
@@ -213,13 +228,6 @@ func (s *screen) View() tea.View {
 
 	p, other := s.panes[s.focus], s.panes[1-s.focus]
 	rows := s.rows()
-	footer := dim(help)
-	if s.both {
-		footer = " typing to both" + dim(bothHelp)
-	}
-	if other.needy {
-		footer += dim(" · ") + "\x1b[33m" + other.name + " needs you\x1b[m"
-	}
 	if p.running() && !p.term.CursorHidden() {
 		pos := p.term.CursorPosition()
 		if s.focus == 1 && !s.zoom {
@@ -227,9 +235,30 @@ func (s *screen) View() tea.View {
 		}
 		v.Cursor = tea.NewCursor(pos.X, pos.Y)
 	}
-	rows = append(rows, ansi.Truncate(footer, s.width, ""))
+	rows = append(rows, s.footer(other))
 	v.SetContent(strings.Join(rows, "\n"))
 	return v
+}
+
+// footer shows the keys, and first of all what the user should know.
+func (s *screen) footer(other *pane) string {
+	keys := dim(` ctrl+] switch · ctrl+\ zoom · ctrl+6 type to both · ctrl+2 cross-check`)
+	if s.both {
+		keys = " typing to both" + dim(" · ctrl+6 back to one · ctrl+2 cross-check")
+	}
+	if s.check.on() {
+		keys += " on"
+	}
+	keys += dim(" · ctrl+q quit")
+
+	news := s.notice
+	if other.needy {
+		news = other.name + " needs you"
+	}
+	if news != "" {
+		news = dim(" · ") + "\x1b[33m" + news + "\x1b[m"
+	}
+	return ansi.Truncate(ansi.Truncate(keys, max(0, s.width-ansi.StringWidth(news)), "")+news, s.width, "")
 }
 
 // rows draws the two sides, or just the one in focus when zoomed.

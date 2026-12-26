@@ -88,9 +88,12 @@ func run(which string) error {
 
 	claude := newPane("Claude", claudeCommand(self, socket, s.Claude.ID))
 	codex := newPane("Codex", codexCommand(self, socket, dir, s.Codex.ID))
-	claude.title = s.claudeTitle
-	codex.title = s.codexTitle
+	claude.title = func(title string) { s.claudeTitle(title); claude.setWorking(claudeWorking(title)) }
+	codex.title = func(title string) { s.codexTitle(title); codex.setWorking(codexWorking(title)) }
 	screen := newScreen(claude, codex)
+	screen.check.dir, screen.check.tmp = dir, tmp
+	claude.edited = screen.check.claudeEdited
+	go screen.check.run()
 	program := tea.NewProgram(screen)
 	notify := func(msg tea.Msg) {
 		if _, ok := msg.(alertMsg); ok {
