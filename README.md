@@ -62,11 +62,11 @@ Press `ctrl+2`, and nothing leaves unchecked: when Claude has changed files, Cod
 
 It is off when duo starts, and needs a git repository.
 
-### They see each other's screen
+### They read each other's chat
 
-Ask Claude "do you agree with what Codex just said?" and it looks at Codex's side before it answers, without interrupting it. It works the other way round too.
+Ask Claude "do you agree with what Codex just said?" and it reads Codex's chat before it answers, without interrupting it. It works the other way round too.
 
-They see what is visible at that moment, so scroll to the part you mean first.
+They get the latest messages in full and what is on the screen right now, and can go back to earlier messages when they need to.
 
 ### Type to both at once
 

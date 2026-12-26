@@ -18,6 +18,7 @@ func TestReadHook(t *testing.T) {
 		`{"hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Tabs or spaces?"}]}}`:               {Alert: "Tabs or spaces?", Asks: true},
 		`{"hook_event_name":"UserPromptSubmit","session_id":"1","transcript_path":"/c/1.jsonl","prompt":"fix it"}`:                                        {Chat: chat{"1", "fix it", "/c/1.jsonl"}},
 		`{"hook_event_name":"SessionStart","source":"resume","session_id":"1","transcript_path":"/c/1.jsonl"}`:                                            {Chat: chat{"1", "", "/c/1.jsonl"}},
+		`{"hook_event_name":"SessionStart","source":"clear","session_id":"2","transcript_path":"/c/2.jsonl"}`:                                             {Chat: chat{File: "/c/2.jsonl"}},
 		`{"hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"/a/b.go"},"tool_response":{"filePath":"/a/b.go"}}`:                {Edited: []string{"/a/b.go"}},
 		`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"rm x"},"tool_response":{"bashEditDiff":{"changedFiles":["/a/x"]}}}`: {Edited: []string{"/a/x"}},
 		`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"x"}}`:                               {Edited: []string{}},
