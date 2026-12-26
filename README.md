@@ -41,6 +41,7 @@ An earlier session brings back the two chats that were side by side, even if you
 | click or `ctrl+]` | switch side |
 | `ctrl+\` | zoom: one side in full width, or back to both |
 | `ctrl+6` | type to both, or back to one |
+| `ctrl+2` | check each other's work, on or off |
 | `ctrl+q` | quit both |
 
 ## Features
@@ -50,6 +51,16 @@ An earlier session brings back the two chats that were side by side, even if you
 Just say so, for example "ask Codex to review this". The message shows up in the other app's chat, and the answer comes back the same way.
 
 A message waits until the other app's input box is open and empty, so it never mixes with your own text or answers a question for you.
+
+### They check each other's work
+
+Press `ctrl+2`, and nothing leaves unchecked: when Claude has changed files, Codex reviews the changes and tells Claude what to fix. It works the other way round too.
+
+- Only changes are reviewed, not answers.
+- There is one review and one round of fixes, then it is your turn again.
+- A review waits until both are done, so it never interrupts their work.
+
+It is off when duo starts, and needs a git repository.
 
 ### They see each other's screen
 
