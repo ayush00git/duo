@@ -39,6 +39,7 @@ An earlier session brings back the two chats that were side by side, even if you
 | Key | Action |
 | --- | --- |
 | click or `ctrl+]` | switch side |
+| drag the line | make one side wider |
 | `ctrl+\` | zoom: one side in full width, or back to both |
 | `ctrl+6` | type to both, or back to one |
 | `ctrl+2` | check each other's work, on or off |

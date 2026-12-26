@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"strings"
 	"time"
 
@@ -8,6 +9,9 @@ import (
 	"charm.land/cvt"
 	"github.com/charmbracelet/x/ansi"
 )
+
+// minWidth is how narrow a side can get, unless half of the terminal is less.
+const minWidth = 30
 
 type (
 	colorTimeoutMsg struct{}
@@ -21,8 +25,10 @@ type screen struct {
 	zoom          bool // only show the side in focus
 	both          bool // what the user types goes to both sides
 	width, height int
-	colors        int  // how many of the terminal's two colors are known
-	away          bool // the user is in another window or tab
+	share         float64 // how much of the width the left side gets
+	dragging      bool    // the user holds the line between the sides
+	colors        int     // how many of the terminal's two colors are known
+	away          bool    // the user is in another window or tab
 	check         *checker
 	notice        string // shown until the next key
 	err           error
@@ -30,7 +36,7 @@ type screen struct {
 
 func newScreen(left, right *pane) *screen {
 	panes := [2]*pane{left, right}
-	return &screen{panes: panes, check: &checker{panes: panes}}
+	return &screen{panes: panes, share: 0.5, check: &checker{panes: panes}}
 }
 
 func (s *screen) Init() tea.Cmd {
@@ -157,16 +163,31 @@ func (s *screen) typingTo() []*pane {
 	return nil
 }
 
-// layout gives each side its half, or all of the width when zoomed. That goes
+// layout gives each side its share, or all of the width when zoomed. That goes
 // for the hidden side too, so that switching to it is instant.
 func (s *screen) layout() {
-	left := (s.width - 1) / 2
+	left := s.allowed(int(math.Round(s.share * float64(s.width-1))))
 	right := s.width - 1 - left
 	if s.zoom {
 		left, right = s.width, s.width
 	}
 	s.panes[0].resize(max(1, left), max(1, s.height-1))
 	s.panes[1].resize(max(1, right), max(1, s.height-1))
+}
+
+// allowed returns the width for the left side that is closest to the given one
+// and leaves both sides wide enough.
+func (s *screen) allowed(left int) int {
+	least := min(minWidth, (s.width-1)/2)
+	return min(max(left, least), s.width-1-least)
+}
+
+// drag moves the line between the sides to column x.
+func (s *screen) drag(x int) {
+	if x = s.allowed(x); x != s.panes[0].term.Width() {
+		s.share = float64(x) / float64(s.width-1)
+		s.layout()
+	}
 }
 
 func (s *screen) switchTo(side int) {
@@ -176,9 +197,20 @@ func (s *screen) switchTo(side int) {
 }
 
 // mouse passes a mouse event to the app under the pointer. A click also
-// switches to that side, and a drag stays with the side it began on.
+// switches to that side, and a drag stays with the side it began on. Dragging
+// the line between the sides moves it.
 func (s *screen) mouse(msg tea.MouseMsg) {
 	m := msg.Mouse()
+	if s.dragging {
+		switch msg.(type) {
+		case tea.MouseMotionMsg:
+			s.drag(m.X)
+			return
+		case tea.MouseReleaseMsg:
+			s.dragging = false
+			return
+		}
+	}
 	side, split := 0, s.panes[0].term.Width()
 	if s.zoom {
 		side, split = s.focus, -1
@@ -187,6 +219,7 @@ func (s *screen) mouse(msg tea.MouseMsg) {
 	}
 	switch msg.(type) {
 	case tea.MouseClickMsg:
+		s.dragging = m.X == split && m.Y < s.height-1 && m.Button == tea.MouseLeft
 		if m.X == split || m.Y >= s.height-1 {
 			return
 		}
@@ -269,11 +302,15 @@ func (s *screen) rows() []string {
 	if !right.started() {
 		r = []string{"", dim(" Codex opens once you trust this folder.")}
 	}
+	line := dim("│")
+	if s.dragging {
+		line = "│"
+	}
 	rows := make([]string, max(0, s.height-1))
 	for y := range rows {
 		switch {
 		case !s.zoom:
-			rows[y] = fit(l, y, left.term.Width()) + dim("│") + fit(r, y, right.term.Width())
+			rows[y] = fit(l, y, left.term.Width()) + line + fit(r, y, right.term.Width())
 		case s.focus == 0:
 			rows[y] = fit(l, y, s.width)
 		default:
