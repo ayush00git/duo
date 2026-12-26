@@ -67,13 +67,15 @@ func codexCommand(self, socket, dir, chat string) *exec.Cmd {
 // note is what a "duo mcp" process sends to the running duo: a message in Text,
 // or a request to Read the other screen. With neither, it means that the app has
 // just started its MCP servers. A "duo hook" process sends an Alert, which Asks
-// the user something or says that the app has finished, or the Chat that is open.
+// the user something or says that the app has finished, or the Chat that is open,
+// or the files that the app has Edited.
 type note struct {
 	From, Text string
 	Read       bool
 	Alert      string
 	Asks       bool
 	Chat       chat
+	Edited     []string
 }
 
 // reply is the answer to a note.
@@ -120,6 +122,10 @@ func handle(n note, claude, codex *pane, s *session) reply {
 		from.claudeAlert(n.Alert, n.Asks)
 		return reply{}
 	}
+	if n.Edited != nil {
+		from.edited(n.Edited)
+		return reply{}
+	}
 	if n.Text == "" && !n.Read {
 		if from == claude {
 			if err := codex.start(); err != nil {
@@ -134,12 +140,10 @@ func handle(n note, claude, codex *pane, s *session) reply {
 	if n.Read {
 		return reply{Text: to.name + "'s screen right now. Text in its input box has not been sent.\n\n" + to.text()}
 	}
-	select {
-	case to.inbox <- fmt.Sprintf("[From %s] %s", from.name, clean(n.Text)):
-		return reply{Text: "Sent. If " + to.name + " answers, the answer will arrive as a new message."}
-	default:
+	if !to.post(fmt.Sprintf("[From %s] %s", from.name, clean(n.Text))) {
 		return reply{to.name + " has too many unread messages, so this one was not sent.", true}
 	}
+	return reply{Text: "Sent. If " + to.name + " answers, the answer will arrive as a new message."}
 }
 
 func send(socket string, n note) (r reply, err error) {
@@ -182,6 +186,18 @@ func clean(s string) string {
 	}, s))
 }
 
+// post leaves a message for deliver. It fails if too many are waiting.
+func (p *pane) post(text string) bool {
+	p.unread.Add(1)
+	select {
+	case p.inbox <- text:
+		return true
+	default:
+		p.unread.Add(-1)
+		return false
+	}
+}
+
 // deliver types messages from the other app into this one.
 func (p *pane) deliver() {
 	for text := range p.inbox {
@@ -205,6 +221,7 @@ func (p *pane) deliver() {
 				break
 			}
 		}
+		p.unread.Add(-1)
 	}
 }
 

@@ -35,6 +35,7 @@ func claudeHooks(self, socket string) map[string]any {
 	return map[string]any{
 		"Stop": run(""), "PermissionRequest": run(""), // see alertMsg
 		"SessionStart": run("resume|fork"), "UserPromptSubmit": run(""), // see session.go
+		"PostToolUse": run("Edit|Write|NotebookEdit|Bash"), // see check.go
 	}
 }
 
@@ -58,15 +59,28 @@ func readHook(in io.Reader) (note, error) {
 		Input  struct {
 			Command   string
 			FilePath  string `json:"file_path"`
+			Notebook  string `json:"notebook_path"`
 			URL       string
 			Questions []struct{ Question string }
 		} `json:"tool_input"`
+		Response struct {
+			Diff struct {
+				Files []string `json:"changedFiles"` // what a shell command changed, only known in some modes
+			} `json:"bashEditDiff"`
+		} `json:"tool_response"`
 	}
 	if err := json.NewDecoder(in).Decode(&h); err != nil {
 		return note{}, err
 	}
 	if h.Event == "SessionStart" || h.Event == "UserPromptSubmit" {
 		return note{From: "claude", Chat: chat{ID: h.Chat, Title: summary(h.Prompt), File: h.File}}, nil
+	}
+	if h.Event == "PostToolUse" {
+		files := append([]string{}, h.Response.Diff.Files...)
+		if file := h.Input.FilePath + h.Input.Notebook; file != "" {
+			files = append(files, file)
+		}
+		return note{From: "claude", Edited: files}, nil
 	}
 	n := note{From: "claude", Alert: h.Last, Asks: h.Event == "PermissionRequest"}
 	if n.Asks {

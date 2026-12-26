@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,9 +27,14 @@ type pane struct {
 	name   string
 	term   *cvt.SafeEmulator
 	notify func(tea.Msg)
-	title  func(string) // called with the app's window title
-	inbox  chan string  // messages from the other app
-	needy  bool         // asks the user something; only used by the screen
+	title  func(string)   // called with the app's window title
+	inbox  chan string    // messages from the other app
+	needy  bool           // asks the user something; only used by the screen
+	edited func([]string) // called with files the app says it changed
+
+	unread   atomic.Int32 // messages in the inbox, or being typed in
+	working  atomic.Bool
+	finished atomic.Bool // has ended its last turn, and was not interrupted
 
 	mu   sync.Mutex
 	cmd  *exec.Cmd
@@ -102,6 +108,13 @@ func (p *pane) start() error {
 	}()
 	go p.deliver()
 	return nil
+}
+
+// setWorking takes what the app's window title says.
+func (p *pane) setWorking(working bool) {
+	if !p.working.Swap(working) && working {
+		p.finished.Store(false)
+	}
 }
 
 func (p *pane) started() bool {

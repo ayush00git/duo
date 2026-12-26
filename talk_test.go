@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -133,7 +133,7 @@ func TestMCP(t *testing.T) {
 		t.Errorf("read_codex: %s", got)
 	}
 	want := []note{{From: "claude"}, {From: "claude", Text: "hi"}, {From: "claude", Read: true}} // the first one is the hello
-	if !slices.Equal(sent, want) {
+	if !reflect.DeepEqual(sent, want) {
 		t.Errorf("sent %+v, want %+v", sent, want)
 	}
 }

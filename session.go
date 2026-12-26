@@ -122,11 +122,25 @@ func (s *session) claudeTitle(title string) {
 	}
 }
 
-// codexTitles makes Codex show its chat as "<start of the ID>... | <name>". The
-// name of a chat without messages is its full ID.
-const codexTitles = `tui.terminal_title=["thread-id","thread-title"]`
+// claudeWorking tells from Claude Code's window title if it is working: the sign
+// at the start is then not the usual one.
+func claudeWorking(title string) bool {
+	sign, _, _ := strings.Cut(title, " ")
+	r := []rune(sign)
+	return len(r) == 1 && r[0] != '✳' && !unicode.IsLetter(r[0]) && !unicode.IsNumber(r[0])
+}
 
-var codexTitle = regexp.MustCompile(`^([0-9a-f-]{20,})\.\.\. \| (.+)$`)
+// codexTitles makes Codex show what it is doing and its chat, as
+// "Ready | <start of the ID>... | <name>". The name of a chat without messages
+// is its full ID.
+const codexTitles = `tui.terminal_title=["run-state","thread-id","thread-title"]`
+
+func codexWorking(title string) bool {
+	state, _, _ := strings.Cut(title, " | ")
+	return state != "" && state != "Ready"
+}
+
+var codexTitle = regexp.MustCompile(`^[^|]+ \| ([0-9a-f-]{20,})\.\.\. \| (.+)$`)
 
 func (s *session) codexTitle(title string) {
 	m := codexTitle.FindStringSubmatch(title)
