@@ -167,17 +167,29 @@ func (s *session) codexTitle(title string) {
 }
 
 // savedCodexChat finds the full ID of a chat that was opened with /resume. It
-// is at the end of the file name.
+// is in the file name, after the date.
 func savedCodexChat(start string) string {
+	id := ""
+	for _, file := range codexFiles("*-" + start + "*") {
+		name := filepath.Base(file)
+		name = name[strings.Index(name, start):]
+		name = name[:min(len(name), len("01234567-0123-0123-0123-0123456789ab"))]
+		if id != "" && id != name {
+			return "" // two chats start like this
+		}
+		id = name
+	}
+	return id
+}
+
+// codexFiles returns the files with such a name, oldest first. A chat has more
+// than one if the user has undone something in it.
+func codexFiles(name string) []string {
 	home := os.Getenv("CODEX_HOME")
 	if home == "" {
 		user, _ := os.UserHomeDir()
 		home = filepath.Join(user, ".codex")
 	}
-	files, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "*-"+start+"*.jsonl"))
-	if len(files) != 1 {
-		return ""
-	}
-	name := strings.TrimSuffix(filepath.Base(files[0]), ".jsonl")
-	return name[strings.Index(name, start):]
+	files, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", name+".jsonl"))
+	return files // sorted, and both folders and names start with the date
 }

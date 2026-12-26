@@ -16,6 +16,7 @@ const (
 	idA = "01a2ae1e-e966-75c0-abb7-e0cc4987cc9a"
 	idB = "01a2ae1e-fe8e-70e3-ac18-dc44f374d7d8"
 	idC = "01a2ae1f-23f8-7913-9a9e-cab020a97403"
+	idD = "01a2b257-d85c-75a1-9fea-f1723076f15e"
 )
 
 func TestCodexChat(t *testing.T) {
@@ -24,6 +25,8 @@ func TestCodexChat(t *testing.T) {
 	day := filepath.Join(home, "sessions", "2026", "12", "25")
 	os.MkdirAll(day, 0o700)
 	os.WriteFile(filepath.Join(day, "rollout-2026-12-25T22-15-05-"+idC+".jsonl"), nil, 0o600)
+	os.WriteFile(filepath.Join(day, "rollout-2026-12-25T22-16-05-"+idD+".jsonl"), nil, 0o600)
+	os.WriteFile(filepath.Join(day, "rollout-2026-12-25T22-17-05-"+idD+"_"+idA+".jsonl"), nil, 0o600)
 
 	s := newSession(t.TempDir(), "/p")
 	for _, step := range []struct {
@@ -36,6 +39,8 @@ func TestCodexChat(t *testing.T) {
 		{"Working | " + idB[:29] + "... | " + idB, chat{ID: idA, Title: "Fix the bug"}}, // after /new
 		{"Working | " + idB[:29] + "... | Go | Rust", chat{ID: idB, Title: "Go | Rust"}},
 		{"Ready | " + idC[:29] + "... | Old chat", chat{ID: idC, Title: "Old chat"}}, // after /resume
+		{"Ready | " + idD[:29] + "... | Undone", chat{ID: idD, Title: "Undone"}},     // after /resume, and it has two files
+		{"Ready | " + idC[:29] + "... | Old chat", chat{ID: idC, Title: "Old chat"}},
 		{"Ready | 0000ae1f-23f8-7913-9a9e-cab02... | Unknown", chat{ID: idC, Title: "Old chat"}},
 	} {
 		if s.codexTitle(step.title); s.Codex != step.want {
