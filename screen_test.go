@@ -159,3 +159,69 @@ func (l *lockedBuffer) Reset() {
 	defer l.mu.Unlock()
 	l.b.Reset()
 }
+
+func TestDragLine(t *testing.T) {
+	s, claude, codex := twoPanes() // 101 wide
+	var got [2]lockedBuffer
+	for i, p := range s.panes {
+		p.term.Write([]byte("\x1b[?1002h\x1b[?1006h")) // the app wants to know about the mouse
+		go io.Copy(&got[i], p.term)
+	}
+	click := func(x int) { s.Update(tea.MouseClickMsg{X: x, Y: 3, Button: tea.MouseLeft}) }
+	move := func(x int) { s.Update(tea.MouseMotionMsg{X: x, Y: 3, Button: tea.MouseLeft}) }
+	release := func(x int) { s.Update(tea.MouseReleaseMsg{X: x, Y: 3, Button: tea.MouseLeft}) }
+	expect := func(when string, left, right int) {
+		t.Helper()
+		if l, r := claude.term.Width(), codex.term.Width(); l != left || r != right {
+			t.Errorf("%s: %d and %d wide, want %d and %d", when, l, r, left, right)
+		}
+	}
+
+	expect("at the start", 50, 50)
+	click(50)
+	for x := 30; x <= 70; x++ {
+		move(x)
+		expect("while dragging", x, 100-x)
+	}
+	move(99)
+	expect("too far right", 70, 30)
+	move(0)
+	expect("too far left", 30, 70)
+	move(60)
+	release(60)
+	move(40)
+	expect("after letting go", 60, 40)
+	if s.focus != 0 {
+		t.Error("dragging the line switched sides")
+	}
+
+	zoom := tea.KeyPressMsg{Code: '\\', Mod: tea.ModCtrl}
+	s.Update(zoom)
+	click(60)
+	move(80)
+	release(80)
+	s.Update(zoom)
+	expect("after zooming", 60, 40)
+	for _, size := range []struct{ width, left, right int }{{201, 120, 80}, {41, 20, 20}, {101, 60, 40}} {
+		s.Update(tea.WindowSizeMsg{Width: size.width, Height: 12})
+		expect("in another terminal size", size.left, size.right)
+	}
+
+	// Everything until here was not for the apps, except for the click while zoomed.
+	time.Sleep(50 * time.Millisecond)
+	got[0].Reset()
+	if got[1].String() != "" {
+		t.Errorf("Codex got %q", got[1].String())
+	}
+	click(63)
+	move(20) // selects text, over the line and beyond
+	release(20)
+	want := "\x1b[<0;3;4M\x1b[<32;1;4M\x1b[<0;1;4m"
+	for end := time.Now().Add(2 * time.Second); got[1].String() != want && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got[0].String() != "" || got[1].String() != want {
+		t.Errorf("selecting text: Claude got %q and Codex got %q", got[0].String(), got[1].String())
+	}
+	expect("after selecting text", 60, 40)
+}
