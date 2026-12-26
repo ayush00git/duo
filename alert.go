@@ -34,7 +34,7 @@ func claudeHooks(self, socket string) map[string]any {
 	}
 	return map[string]any{
 		"Stop": run(""), "PermissionRequest": run(""), // see alertMsg
-		"SessionStart": run("resume|fork"), "UserPromptSubmit": run(""), // see session.go
+		"SessionStart": run("resume|fork|clear"), "UserPromptSubmit": run(""), // see session.go
 		"PostToolUse": run("Edit|Write|NotebookEdit|Bash"), // see check.go
 	}
 }
@@ -51,6 +51,7 @@ func serveHook(in io.Reader, socket string) error {
 func readHook(in io.Reader) (note, error) {
 	var h struct {
 		Event  string `json:"hook_event_name"`
+		Source string
 		Chat   string `json:"session_id"`
 		File   string `json:"transcript_path"`
 		Prompt string
@@ -71,6 +72,9 @@ func readHook(in io.Reader) (note, error) {
 	}
 	if err := json.NewDecoder(in).Decode(&h); err != nil {
 		return note{}, err
+	}
+	if h.Event == "SessionStart" && h.Source == "clear" {
+		return note{From: "claude", Chat: chat{File: h.File}}, nil // an empty chat, so without its ID
 	}
 	if h.Event == "SessionStart" || h.Event == "UserPromptSubmit" {
 		return note{From: "claude", Chat: chat{ID: h.Chat, Title: summary(h.Prompt), File: h.File}}, nil

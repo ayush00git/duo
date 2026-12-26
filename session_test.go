@@ -17,6 +17,7 @@ const (
 	idB = "01a2ae1e-fe8e-70e3-ac18-dc44f374d7d8"
 	idC = "01a2ae1f-23f8-7913-9a9e-cab020a97403"
 	idD = "01a2b257-d85c-75a1-9fea-f1723076f15e"
+	idE = "01a2b258-31c1-7483-b87c-3a083daa1962"
 )
 
 func TestCodexChat(t *testing.T) {

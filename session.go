@@ -38,7 +38,8 @@ type session struct {
 	mu     sync.Mutex
 	path   string
 	window string // the chat's name in Claude Code's window title
-	empty  string // the ID of a Codex chat without messages
+	open   string // the file of the chat that is open in Claude Code
+	empty  string // the ID of the open Codex chat, while it has no messages
 }
 
 func sessionsDir() (string, error) {
@@ -98,6 +99,10 @@ func (s *session) touch() {
 func (s *session) claudeChat(c chat) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.open = c.File
+	if c.ID == "" { // the user has just cleared the chat
+		return
+	}
 	if c.ID == s.Claude.ID {
 		c.Title = s.Claude.Title
 	} else if c.Title == "" {
@@ -160,10 +165,31 @@ func (s *session) codexTitle(title string) {
 			id = known
 		}
 	}
-	if c := (chat{ID: id, Title: name}); id != "" && c != s.Codex {
+	if id == "" {
+		return
+	}
+	s.empty = ""
+	if c := (chat{ID: id, Title: name}); c != s.Codex {
 		s.Codex = c
 		s.save()
 	}
+}
+
+// messages returns the chat that is open in the app with that name.
+func (s *session) messages(name string) []message {
+	s.mu.Lock()
+	claude, codex := s.open, s.Codex.ID
+	if s.empty != "" {
+		codex = ""
+	}
+	s.mu.Unlock()
+	switch {
+	case name == "Claude" && claude != "":
+		return claudeMessages(claude)
+	case name == "Codex" && codex != "":
+		return codexMessages(codex)
+	}
+	return nil
 }
 
 // savedCodexChat finds the full ID of a chat that was opened with /resume. It
