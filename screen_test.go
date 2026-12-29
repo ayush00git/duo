@@ -240,9 +240,12 @@ func TestHeldMessageAppExits(t *testing.T) {
 	ended := make(chan struct{})
 	go func() { p.deliver(); close(ended) }()
 	p.post("hi")
-	<-draws
-	if !p.held.Load() {
-		t.Error("the message does not count as held")
+	for !p.held.Load() {
+		select {
+		case <-draws:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the message does not count as held")
+		}
 	}
 	close(p.done)
 	<-ended
@@ -271,12 +274,16 @@ func TestHeldMessage(t *testing.T) {
 		lines := strings.Split(ansi.Strip(s.View().Content), "\n")
 		return lines[len(lines)-1]
 	}
-	drawn := func(when string) {
+	// drawn waits until the bottom line is drawn again and says so, or not.
+	drawn := func(waiting bool) {
 		t.Helper()
-		select {
-		case <-draws:
-		case <-time.After(5 * time.Second):
-			t.Fatal("the bottom line was not drawn again " + when)
+		timeout := time.After(5 * time.Second)
+		for strings.Contains(footer(), "waiting") != waiting {
+			select {
+			case <-draws:
+			case <-timeout:
+				t.Fatalf("not drawn again, waiting should be %v", waiting)
+			}
 		}
 	}
 	const news = "a message is waiting for Claude's input box"
@@ -288,7 +295,7 @@ func TestHeldMessage(t *testing.T) {
 	if strings.Contains(footer(), "waiting") {
 		t.Errorf("too early: %q", footer())
 	}
-	drawn("while a message waits")
+	drawn(true)
 	for _, key := range []rune{']', '\\'} { // from the other side, and zoomed
 		if !strings.HasSuffix(footer(), news) {
 			t.Errorf("bottom line is %q", footer())
@@ -315,7 +322,7 @@ func TestHeldMessage(t *testing.T) {
 		t.Errorf("the message was not sent yet, but the bottom line is %q", footer())
 	}
 	claude.term.Write([]byte("\r\x1b[K❯ "))
-	drawn("after the message was sent")
+	drawn(false)
 	if strings.Contains(footer(), "waiting") {
 		t.Errorf("bottom line is still %q", footer())
 	}

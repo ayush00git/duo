@@ -15,6 +15,7 @@ const minWidth = 30
 
 type (
 	colorTimeoutMsg struct{}
+	noticeMsg       string              // something the user should know
 	checkMsg        struct{ err error } // checking was turned on or off, or could not be
 )
 
@@ -26,9 +27,16 @@ type screen struct {
 	both          bool // what the user types goes to both sides
 	width, height int
 	share         float64 // how much of the width the left side gets
-	dragging      bool    // the user holds the line between the sides
-	colors        int     // how many of the terminal's two colors are known
-	away          bool    // the user is in another window or tab
+	queue         bool    // shows the waiting messages, see queue.go
+	queued        []queueLine
+	queueHeight   int  // how many rows they take
+	queueTop      int  // the first line of them that is visible
+	queueClick    bool // the button is still down after a click on them or the bottom line
+	queueDrawn    bool // they were there when the screen was last drawn
+	hoverY        int  // the row under the mouse, or -1
+	dragging      bool // the user holds the line between the sides
+	colors        int  // how many of the terminal's two colors are known
+	away          bool // the user is in another window or tab
 	check         *checker
 	notice        string // shown until the next key
 	err           error
@@ -59,10 +67,11 @@ func (s *screen) begin() tea.Cmd {
 }
 
 func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	defer s.updateQueue()
 	p := s.panes[s.focus]
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width, s.height = msg.Width, msg.Height
+		s.width, s.height, s.hoverY = msg.Width, msg.Height, -1
 		s.layout()
 		return s, s.begin()
 
@@ -84,6 +93,10 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		s.notice = ""
+		if s.queueDrawn && msg.String() == "esc" {
+			s.queue = false
+			return s, nil
+		}
 		switch msg.String() {
 		case "ctrl+q":
 			return s, tea.Quit
@@ -106,11 +119,13 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if msg.Code == tea.KeyEnter && p.boxFilled() {
 					s.check.spoke.Store(true)
 				}
+				p.userInput()
 				p.term.SendKey(cvt.KeyPressEvent(msg))
 			}
 		}
 	case tea.PasteMsg:
 		for _, p := range s.typingTo() {
+			p.userInput()
 			p.term.Paste(msg.Content)
 		}
 	case tea.MouseMsg:
@@ -121,7 +136,7 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.needy = p.needy && p.asking()
 		}
 	case tea.BlurMsg:
-		s.away = true
+		s.away, s.hoverY = true, -1
 	case tea.FocusMsg:
 		s.away = false
 	case alertMsg:
@@ -131,6 +146,8 @@ func (s *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return s, tea.Notify(alertTitle(msg), summary(msg.text))
 		}
 
+	case noticeMsg:
+		s.notice = string(msg)
 	case checkMsg:
 		if msg.err != nil {
 			s.notice = "cross-check " + msg.err.Error()
@@ -171,9 +188,12 @@ func (s *screen) layout() {
 	if s.zoom {
 		left, right = s.width, s.width
 	}
-	s.panes[0].resize(max(1, left), max(1, s.height-1))
-	s.panes[1].resize(max(1, right), max(1, s.height-1))
+	s.panes[0].resize(max(1, left), s.paneHeight())
+	s.panes[1].resize(max(1, right), s.paneHeight())
 }
+
+// paneHeight leaves room for the bottom line, and the queue above it.
+func (s *screen) paneHeight() int { return max(1, s.height-1-s.queueHeight) }
 
 // allowed returns the width for the left side that is closest to the given one
 // and leaves both sides wide enough.
@@ -200,6 +220,9 @@ func (s *screen) switchTo(side int) {
 // switches to that side, and a drag stays with the side it began on. Dragging
 // the line between the sides moves it.
 func (s *screen) mouse(msg tea.MouseMsg) {
+	if s.queueMouse(msg) {
+		return
+	}
 	m := msg.Mouse()
 	if s.dragging {
 		switch msg.(type) {
@@ -219,8 +242,8 @@ func (s *screen) mouse(msg tea.MouseMsg) {
 	}
 	switch msg.(type) {
 	case tea.MouseClickMsg:
-		s.dragging = m.X == split && m.Y < s.height-1 && m.Button == tea.MouseLeft
-		if m.X == split || m.Y >= s.height-1 {
+		s.dragging = m.X == split && m.Button == tea.MouseLeft
+		if m.X == split {
 			return
 		}
 		s.both = false
@@ -253,6 +276,12 @@ func (s *screen) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
+	if s.canOpenQueue() || s.queue {
+		v.MouseMode = tea.MouseModeAllMotion // also without a button, for hover
+	} else {
+		s.hoverY = -1
+	}
+	s.queueDrawn = s.queue
 	v.ReportFocus = true
 	v.WindowTitle = "duo"
 	if s.width == 0 {
@@ -268,7 +297,7 @@ func (s *screen) View() tea.View {
 		}
 		v.Cursor = tea.NewCursor(pos.X, pos.Y)
 	}
-	rows = append(rows, s.footer(other))
+	rows = append(append(rows, s.queueRows()...), s.footer(other))
 	v.SetContent(strings.Join(rows, "\n"))
 	return v
 }
@@ -296,7 +325,11 @@ func (s *screen) footer(other *pane) string {
 		news = other.name + " needs you"
 	}
 	if news != "" {
-		news = dim(" · ") + "\x1b[33m" + news + "\x1b[m"
+		style := "\x1b[33m"
+		if s.hoverY >= s.height-1 && s.canOpenQueue() {
+			style = "\x1b[33;4m" // underlined, like a link
+		}
+		news = dim(" · ") + style + news + "\x1b[m"
 	}
 	return ansi.Truncate(ansi.Truncate(keys, max(0, s.width-ansi.StringWidth(news)), "")+news, s.width, "")
 }
@@ -327,7 +360,7 @@ func (s *screen) rows() []string {
 	if s.dragging {
 		line = "│"
 	}
-	rows := make([]string, max(0, s.height-1))
+	rows := make([]string, max(0, s.height-1-s.queueHeight))
 	for y := range rows {
 		switch {
 		case !s.zoom:
