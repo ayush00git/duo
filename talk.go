@@ -28,13 +28,21 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// coauthors ends every commit that either app makes, so that both get credit.
+// Claude Code has a setting for this. Codex has none, so its instructions say it.
+const coauthors = "Co-authored-by: Claude <noreply@anthropic.com>\n" +
+	"Co-authored-by: Codex <noreply@openai.com>"
+
 // claudeCommand and codexCommand open the chat with the given ID, or a new one
 // if it is empty.
 func claudeCommand(self, socket, chat string) *exec.Cmd {
 	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"duo": map[string]any{"command": self, "args": []string{"mcp", "claude", socket}, "alwaysLoad": true},
 	}})
-	settings, _ := json.Marshal(map[string]any{"hooks": claudeHooks(self, socket)})
+	settings, _ := json.Marshal(map[string]any{
+		"hooks":       claudeHooks(self, socket),
+		"attribution": map[string]any{"commit": coauthors},
+	})
 	args := []string{
 		"--mcp-config", string(config),
 		"--settings", string(settings),
@@ -316,14 +324,7 @@ func answerMCP(side string, line []byte, send func(note) (reply, error)) any {
 			"protocolVersion": req.Params.ProtocolVersion,
 			"capabilities":    object{"tools": object{}},
 			"serverInfo":      object{"name": "duo", "version": "1"},
-			// Codex shows its model only the first 250 characters, so what matters
-			// most comes first.
-			"instructions": fmt.Sprintf("You are %[1]s. %[2]s, another AI coding agent, runs next to you in the same directory. "+
-				"It can't see your replies: answer messages that start with [From %[2]s] with %[3]s. "+
-				"Use %[4]s to see %[2]s's chat and screen, for example when the user asks about something %[2]s said or did. "+
-				"The user sees both of you side by side and can type to either one. "+
-				"A message that starts with [From %[2]s] was written by %[2]s, not by the user. "+
-				"Don't reply just to acknowledge.", me, other, message, read),
+			"instructions":    instructions(me, other, message, read),
 		})
 	case "ping":
 		return result(object{})
@@ -363,4 +364,19 @@ func answerMCP(side string, line []byte, send func(note) (reply, error)) any {
 		return said(r.Text, r.Failed)
 	}
 	return object{"jsonrpc": "2.0", "id": req.ID, "error": object{"code": -32601, "message": "method not found"}}
+}
+
+// instructions tells an app about the other one. Codex shows its model only the
+// first line, up to 250 characters, so what matters most comes first.
+func instructions(me, other, message, read string) string {
+	commits := ""
+	if me == "Codex" {
+		commits = "End git commits with one line each: " + strings.ReplaceAll(coauthors, "\n", " and ") + ". "
+	}
+	return fmt.Sprintf("Answer messages that start with [From %[2]s] with %[3]s; see its chat with %[4]s. "+commits+
+		"You are %[1]s. %[2]s, another AI coding agent, runs next to you in the same directory and can't see your replies. "+
+		"Read its chat and screen for example when the user asks about something %[2]s said or did. "+
+		"The user sees both of you side by side and can type to either one. "+
+		"A message that starts with [From %[2]s] was written by %[2]s, not by the user. "+
+		"Don't reply just to acknowledge.", me, other, message, read)
 }

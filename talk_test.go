@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,18 +163,35 @@ func TestDescendants(t *testing.T) {
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
-// Codex cuts the instructions off after 247 characters. When the part about
+// Codex cuts the instructions off after 247 characters or the first line. When the part about
 // answering came later than that, it never sent an answer back.
 func TestInstructionsStart(t *testing.T) {
 	for side, other := range map[string]string{"claude": "Codex", "codex": "Claude"} {
 		out, _ := json.Marshal(answerMCP(side, []byte(`{"jsonrpc":"2.0","id":0,"method":"initialize"}`), func(note) (reply, error) { return reply{}, nil }))
 		var got struct{ Result struct{ Instructions string } }
 		json.Unmarshal(out, &got)
-		start := got.Result.Instructions[:247]
-		for _, want := range []string{"answer messages", "[From " + other + "]", "message_" + strings.ToLower(other), "read_" + strings.ToLower(other)} {
+		start, _, _ := strings.Cut(got.Result.Instructions[:247], "\n")
+		for _, want := range []string{"Answer messages", "[From " + other + "]", "message_" + strings.ToLower(other), "read_" + strings.ToLower(other)} {
 			if !strings.Contains(start, want) {
 				t.Errorf("%s: %q is not in %q", side, want, start)
 			}
 		}
+		for _, line := range credits {
+			if side == "codex" && !strings.Contains(start, line) {
+				t.Errorf("%q is not in %q", line, start)
+			}
+		}
+	}
+}
+
+// Spelled out here, so that a change to coauthors can't drop one unnoticed.
+var credits = []string{"Co-authored-by: Claude <noreply@anthropic.com>", "Co-authored-by: Codex <noreply@openai.com>"}
+
+func TestClaudeCreditsBoth(t *testing.T) {
+	args := claudeCommand("duo", "socket", "").Args
+	var got struct{ Attribution struct{ Commit string } }
+	json.Unmarshal([]byte(args[slices.Index(args, "--settings")+1]), &got)
+	if want := strings.Join(credits, "\n"); got.Attribution.Commit != want {
+		t.Errorf("commits end with %q, want %q", got.Attribution.Commit, want)
 	}
 }
