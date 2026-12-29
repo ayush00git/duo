@@ -117,10 +117,16 @@ func TestTypeToBoth(t *testing.T) {
 	s.Update(alertMsg{codex, "Approve?", true})
 	press(tea.KeyEnter, 0)
 	expect("Codex asks a question", "\r", "")
+	if footer := ansi.Strip(s.View().Content); strings.Contains(footer, "typing to both") || !strings.Contains(footer, "typing to Claude only") {
+		t.Error("the bottom line doesn't say that only Claude gets the text")
+	}
 	codex.term.Write([]byte("\x1b[?25h")) // answered
 	s.Update(outputMsg{})
 	letter('d')
 	expect("after the question", "d", "d")
+	if footer := ansi.Strip(s.View().Content); !strings.Contains(footer, "typing to both") {
+		t.Error("the bottom line doesn't say that both get the text again")
+	}
 
 	press('6', tea.ModCtrl)
 	letter('e')

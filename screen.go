@@ -277,7 +277,11 @@ func (s *screen) View() tea.View {
 func (s *screen) footer(other *pane) string {
 	keys := dim(` ctrl+] switch · ctrl+\ zoom · ctrl+6 type to both · ctrl+2 cross-check`)
 	if s.both {
-		keys = " typing to both" + dim(" · ctrl+6 back to one · ctrl+2 cross-check")
+		to := " typing to both"
+		if sides := s.typingTo(); len(sides) == 1 { // see there
+			to = " typing to " + sides[0].name + " only, until the question is answered"
+		}
+		keys = to + dim(" · ctrl+6 back to one · ctrl+2 cross-check")
 	}
 	if s.check.on() {
 		keys += " on"
