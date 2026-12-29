@@ -255,6 +255,29 @@ func TestBothWork(t *testing.T) {
 	x.expect("only Codex changed files", "b ", "")
 }
 
+// A queue can fill between checking unread and posting the review. An
+// unbuffered inbox with no reader makes post fail at exactly that point.
+func TestReviewRetries(t *testing.T) {
+	x := newCrossCheck(t)
+	claude, codex := x.c.panes[0], x.c.panes[1]
+	claude.inbox = make(chan string)
+	codex.inbox = make(chan string)
+	x.turn(claudeSide, "a")
+	x.turn(codexSide, "b")
+	x.expect("both queues full", "", "")
+	if x.c.round {
+		t.Error("started a round without queuing a review")
+	}
+
+	claude.inbox = make(chan string, 1)
+	x.expect("Claude has room", "b ", "")
+	x.turn(claudeSide)
+	x.turn(codexSide, "fix")
+	codex.inbox = make(chan string, 1)
+	x.expect("Codex has room after the first review", "", "a ")
+	x.expect("both reviews already sent", "", "")
+}
+
 func TestInterrupted(t *testing.T) {
 	x := newCrossCheck(t)
 	x.start(claudeSide)

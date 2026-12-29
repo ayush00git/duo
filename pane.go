@@ -33,22 +33,30 @@ type pane struct {
 	edited func([]string) // called with files the app says it changed
 
 	unread   atomic.Int32 // messages in the inbox, or being typed in
+	held     atomic.Bool  // delivering a message takes longer than it should
 	working  atomic.Bool
 	finished atomic.Bool // has ended its last turn, and was not interrupted
 
-	mu   sync.Mutex
-	cmd  *exec.Cmd
-	pty  *os.File
-	done chan struct{} // closed when the app has exited
+	mu      sync.Mutex
+	queue   []*letter // the messages that unread counts, for the user to read
+	urgent  *letter   // the user wants this one sent without waiting for the box
+	sending bool      // the first message is in the input box, or about to be
+	typed   bool      // the user has typed or pasted since duo's last paste
+	typedAt time.Time
+	typedIn string // what the input box looked like then
+	cmd     *exec.Cmd
+	pty     *os.File
+	done    chan struct{} // closed when the app has exited
 }
 
 func newPane(name string, cmd *exec.Cmd) *pane {
 	p := &pane{
-		name:  name,
-		term:  cvt.NewSafeEmulator(80, 24),
-		inbox: make(chan string, 100),
-		cmd:   cmd,
-		done:  make(chan struct{}),
+		name:   name,
+		notify: func(tea.Msg) {},
+		term:   cvt.NewSafeEmulator(80, 24),
+		inbox:  make(chan string, 100),
+		cmd:    cmd,
+		done:   make(chan struct{}),
 	}
 	p.term.SetCallbacks(cvt.Callbacks{
 		WriteClipboard: func(_ byte, data []byte) {

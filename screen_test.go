@@ -117,10 +117,16 @@ func TestTypeToBoth(t *testing.T) {
 	s.Update(alertMsg{codex, "Approve?", true})
 	press(tea.KeyEnter, 0)
 	expect("Codex asks a question", "\r", "")
+	if footer := ansi.Strip(s.View().Content); strings.Contains(footer, "typing to both") || !strings.Contains(footer, "typing to Claude only") {
+		t.Error("the bottom line doesn't say that only Claude gets the text")
+	}
 	codex.term.Write([]byte("\x1b[?25h")) // answered
 	s.Update(outputMsg{})
 	letter('d')
 	expect("after the question", "d", "d")
+	if footer := ansi.Strip(s.View().Content); !strings.Contains(footer, "typing to both") {
+		t.Error("the bottom line doesn't say that both get the text again")
+	}
 
 	press('6', tea.ModCtrl)
 	letter('e')
@@ -224,4 +230,100 @@ func TestDragLine(t *testing.T) {
 		t.Errorf("selecting text: Claude got %q and Codex got %q", got[0].String(), got[1].String())
 	}
 	expect("after selecting text", 60, 40)
+}
+
+func TestHeldMessageAppExits(t *testing.T) {
+	p := newPane("Claude", nil)
+	p.term.Write([]byte("❯ draft"))
+	draws := make(chan tea.Msg, 10)
+	p.notify = func(msg tea.Msg) { draws <- msg }
+	ended := make(chan struct{})
+	go func() { p.deliver(); close(ended) }()
+	p.post("hi")
+	for !p.held.Load() {
+		select {
+		case <-draws:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the message does not count as held")
+		}
+	}
+	close(p.done)
+	<-ended
+	if p.held.Load() {
+		t.Error("still held after the app has exited")
+	}
+}
+
+func TestHeldMessage(t *testing.T) {
+	s, claude, codex := twoPanes()
+	draws := make(chan tea.Msg, 10)
+	claude.notify = func(msg tea.Msg) { draws <- msg }
+	defer close(claude.done)
+	var typed lockedBuffer
+	go io.Copy(&typed, claude.term)
+	gets := func(want string) {
+		t.Helper()
+		for end := time.Now().Add(2 * time.Second); !strings.HasSuffix(typed.String(), want); {
+			if time.Now().After(end) {
+				t.Fatalf("Claude got %q, want %q", typed.String(), want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	footer := func() string {
+		lines := strings.Split(ansi.Strip(s.View().Content), "\n")
+		return lines[len(lines)-1]
+	}
+	// drawn waits until the bottom line is drawn again and says so, or not.
+	drawn := func(waiting bool) {
+		t.Helper()
+		timeout := time.After(5 * time.Second)
+		for strings.Contains(footer(), "waiting") != waiting {
+			select {
+			case <-draws:
+			case <-timeout:
+				t.Fatalf("not drawn again, waiting should be %v", waiting)
+			}
+		}
+	}
+	const news = "a message is waiting for Claude's input box"
+
+	claude.term.Write([]byte("\r\x1b[K❯ draft"))
+	go claude.deliver()
+	claude.post("[From Codex] hi")
+	time.Sleep(300 * time.Millisecond)
+	if strings.Contains(footer(), "waiting") {
+		t.Errorf("too early: %q", footer())
+	}
+	drawn(true)
+	for _, key := range []rune{']', '\\'} { // from the other side, and zoomed
+		if !strings.HasSuffix(footer(), news) {
+			t.Errorf("bottom line is %q", footer())
+		}
+		s.Update(tea.KeyPressMsg{Code: key, Mod: tea.ModCtrl})
+	}
+	if !strings.HasSuffix(footer(), news) {
+		t.Errorf("zoomed: %q", footer())
+	}
+
+	s.switchTo(0)
+	codex.term.Write([]byte("\x1b[?25l1. Yes  2. No"))
+	s.Update(alertMsg{codex, "Approve?", true})
+	if !strings.HasSuffix(footer(), "Codex needs you") {
+		t.Errorf("a question comes first, but the bottom line is %q", footer())
+	}
+	codex.needy = false
+
+	claude.term.Write([]byte("\r\x1b[K❯ ")) // the user has sent the draft
+	gets("[From Codex] hi")
+	claude.term.Write([]byte("[From Codex] hi"))
+	gets("\r")
+	if !strings.HasSuffix(footer(), news) {
+		t.Errorf("the message was not sent yet, but the bottom line is %q", footer())
+	}
+	claude.term.Write([]byte("\r\x1b[K❯ "))
+	drawn(false)
+	if strings.Contains(footer(), "waiting") {
+		t.Errorf("bottom line is still %q", footer())
+	}
 }

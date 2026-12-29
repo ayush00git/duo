@@ -53,6 +53,8 @@ Just say so, for example "ask Codex to review this". The message shows up in the
 
 A message waits until the other app's input box is open and empty, so it never mixes with your own text or answers a question for you.
 
+The bottom line tells you when a message is waiting. Click it to see the queue, and click the arrow next to a message to send it right away. What you have typed stays in the input box.
+
 ### They check each other's work
 
 Press `ctrl+2`, and nothing leaves unchecked: when Claude has changed files, Codex reviews the changes and tells Claude what to fix. It works the other way round too.
