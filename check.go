@@ -42,6 +42,7 @@ type checker struct {
 	tree    string             // the last snapshot
 	working [2]bool            // which apps were working since then
 	changed [2]map[string]bool // files that each app has changed, not reviewed yet
+	retry   [2][]string        // files whose review didn't fit in the other inbox
 	round   bool               // a review and its fixes are going on
 	idle    time.Time          // when both apps became idle
 }
@@ -78,6 +79,7 @@ func (c *checker) step(now time.Time) {
 	if repo != c.using { // just turned on
 		c.using, c.tree, c.working, c.round, c.idle = repo, repo.first, working, false, now
 		c.changed = [2]map[string]bool{{}, {}}
+		c.retry = [2][]string{}
 	}
 	if working != c.working {
 		c.compare(repo)
@@ -96,6 +98,14 @@ func (c *checker) step(now time.Time) {
 			clear(c.changed[1])
 		}
 	}
+	// One review may have gone through while the other queue was full.
+	// Put the unsent files back after discarding any fixes from that round.
+	for i, files := range c.retry {
+		for _, file := range files {
+			c.changed[i][file] = true
+		}
+		c.retry[i] = nil
+	}
 	for i, p := range c.panes {
 		if len(c.changed[i]) > 0 && !p.finished.Load() {
 			return // interrupted, so the user will say how to go on
@@ -104,7 +114,10 @@ func (c *checker) step(now time.Time) {
 	for i, p := range c.panes {
 		if files := slices.Sorted(maps.Keys(c.changed[i])); len(files) > 0 {
 			other := c.panes[1-i]
-			other.post(reviewRequest(p.name, files))
+			if !other.post(reviewRequest(p.name, files)) {
+				c.retry[i] = files
+				continue
+			}
 			clear(c.changed[i])
 			c.round = true
 			c.spoke.Store(false)
