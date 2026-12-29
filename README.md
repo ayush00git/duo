@@ -69,6 +69,10 @@ Ask Claude "do you agree with what Codex just said?" and it reads Codex's chat b
 
 They get the latest messages in full and what is on the screen right now, and can go back to earlier messages when they need to.
 
+### They share the credit
+
+duo asks both apps to name Claude and Codex as co-authors on each commit.
+
 ### Type to both at once
 
 Press `ctrl+6` and what you type goes into both input boxes as you type it. Claude and Codex get the same question at the same time, so you can compare two independent answers.
