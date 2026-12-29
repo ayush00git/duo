@@ -289,6 +289,9 @@ func (s *screen) footer(other *pane) string {
 	keys += dim(" · ctrl+q quit")
 
 	news := s.notice
+	if news == "" {
+		news = s.waiting()
+	}
 	if other.needy {
 		news = other.name + " needs you"
 	}
@@ -296,6 +299,20 @@ func (s *screen) footer(other *pane) string {
 		news = dim(" · ") + "\x1b[33m" + news + "\x1b[m"
 	}
 	return ansi.Truncate(ansi.Truncate(keys, max(0, s.width-ansi.StringWidth(news)), "")+news, s.width, "")
+}
+
+// waiting tells which input box holds up a message, if any.
+func (s *screen) waiting() string {
+	claude, codex := s.panes[0], s.panes[1]
+	switch {
+	case claude.held.Load() && codex.held.Load():
+		return "messages are waiting for both input boxes"
+	case claude.held.Load():
+		return "a message is waiting for Claude's input box"
+	case codex.held.Load():
+		return "a message is waiting for Codex's input box"
+	}
+	return ""
 }
 
 // rows draws the two sides, or just the one in focus when zoomed.

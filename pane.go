@@ -33,6 +33,7 @@ type pane struct {
 	edited func([]string) // called with files the app says it changed
 
 	unread   atomic.Int32 // messages in the inbox, or being typed in
+	held     atomic.Bool  // delivering a message takes longer than it should
 	working  atomic.Bool
 	finished atomic.Bool // has ended its last turn, and was not interrupted
 
@@ -44,11 +45,12 @@ type pane struct {
 
 func newPane(name string, cmd *exec.Cmd) *pane {
 	p := &pane{
-		name:  name,
-		term:  cvt.NewSafeEmulator(80, 24),
-		inbox: make(chan string, 100),
-		cmd:   cmd,
-		done:  make(chan struct{}),
+		name:   name,
+		notify: func(tea.Msg) {},
+		term:   cvt.NewSafeEmulator(80, 24),
+		inbox:  make(chan string, 100),
+		cmd:    cmd,
+		done:   make(chan struct{}),
 	}
 	p.term.SetCallbacks(cvt.Callbacks{
 		WriteClipboard: func(_ byte, data []byte) {

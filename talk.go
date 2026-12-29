@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -211,7 +212,10 @@ func (p *pane) post(text string) bool {
 
 // deliver types messages from the other app into this one.
 func (p *pane) deliver() {
+	stop := func() {}
+	defer func() { stop() }() // the app has exited
 	for text := range p.inbox {
+		stop = p.watchDelivery()
 		// Wait for an open and empty input box, so that a message never mixes
 		// with what the user is typing and never answers a question.
 		if !p.wait(p.boxEmpty, 0) {
@@ -233,6 +237,31 @@ func (p *pane) deliver() {
 			}
 		}
 		p.unread.Add(-1)
+		stop()
+	}
+}
+
+// watchDelivery makes the bottom line say so when delivering a message takes
+// longer than a moment, until stop is called.
+func (p *pane) watchDelivery() (stop func()) {
+	var mu sync.Mutex
+	stopped := false
+	late := time.AfterFunc(2*time.Second, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if !stopped {
+			p.held.Store(true)
+			p.notify(outputMsg{}) // draw the bottom line again
+		}
+	})
+	return func() {
+		late.Stop()
+		mu.Lock()
+		defer mu.Unlock()
+		stopped = true
+		if p.held.Swap(false) {
+			p.notify(outputMsg{})
+		}
 	}
 }
 
