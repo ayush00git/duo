@@ -25,11 +25,17 @@ func main() {
 	case len(os.Args) == 3 && os.Args[1] == "hook": // see alert.go
 		err = serveHook(os.Stdin, os.Args[2])
 	case len(os.Args) == 1:
-		err = run("")
+		err = run("", "")
+	case len(os.Args) == 2 && os.Args[1] == "--join":
+		err = printChats()
+	case len(os.Args) == 2 && strings.HasPrefix(os.Args[1], "--join="):
+		err = join(strings.TrimPrefix(os.Args[1], "--join="))
+	case len(os.Args) == 3 && os.Args[1] == "--join":
+		err = join(os.Args[2])
 	case len(os.Args) == 2 && (os.Args[1] == "--continue" || os.Args[1] == "--resume"):
-		err = run(os.Args[1])
+		err = run(os.Args[1], "")
 	default:
-		err = errors.New("usage: duo [--continue | --resume]")
+		err = errors.New("usage: duo [--continue | --resume | --join=<name of a chat>]")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "duo:", err)
@@ -37,9 +43,39 @@ func main() {
 	}
 }
 
+func workingDir() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(dir)
+}
+
+// join opens the chat of that name, or shows which there are if it is empty.
+func join(name string) error {
+	if title(name) == "" {
+		return printChats()
+	}
+	return run("--join", name)
+}
+
+// printChats shows what can be joined.
+func printChats() error {
+	dir, err := workingDir()
+	if err != nil {
+		return err
+	}
+	chats, err := savedChats(dir)
+	if err == nil {
+		fmt.Println(listChats(chats))
+	}
+	return err
+}
+
 // run opens a new session, or an earlier one: "--continue" takes the last one in
-// this directory, "--resume" lets the user choose.
-func run(which string) error {
+// this directory, "--resume" lets the user choose. "--join" opens a new
+// one with a chat that was started outside duo.
+func run(which, name string) error {
 	if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
 		return fmt.Errorf("needs a terminal")
 	}
@@ -48,11 +84,8 @@ func run(which string) error {
 			return fmt.Errorf("%s is not installed, or not in your PATH", name)
 		}
 	}
-	dir, err := os.Getwd()
+	dir, err := workingDir()
 	if err != nil {
-		return err
-	}
-	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return err
 	}
 	store, err := sessionsDir()
@@ -60,7 +93,11 @@ func run(which string) error {
 		return err
 	}
 	s := newSession(store, dir)
-	if which != "" {
+	if which == "--join" {
+		if s, err = joinSession(store, dir, name); err != nil {
+			return err
+		}
+	} else if which != "" {
 		earlier, err := loadSessions(store, dir)
 		if err != nil {
 			return err
