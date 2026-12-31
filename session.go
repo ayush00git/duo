@@ -157,6 +157,9 @@ func (s *session) codexTitle(title string) {
 	defer s.mu.Unlock()
 	if strings.HasPrefix(name, start) {
 		s.empty = name
+		if name == s.Codex.ID { // has messages, but was never given a name
+			s.empty = ""
+		}
 		return
 	}
 	id := ""
@@ -211,11 +214,14 @@ func savedCodexChat(start string) string {
 // codexFiles returns the files with such a name, oldest first. A chat has more
 // than one if the user has undone something in it.
 func codexFiles(name string) []string {
-	home := os.Getenv("CODEX_HOME")
-	if home == "" {
-		user, _ := os.UserHomeDir()
-		home = filepath.Join(user, ".codex")
-	}
-	files, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", name+".jsonl"))
+	files, _ := filepath.Glob(filepath.Join(codexHome(), "sessions", "*", "*", "*", name+".jsonl"))
 	return files // sorted, and both folders and names start with the date
+}
+
+func codexHome() string {
+	if home := os.Getenv("CODEX_HOME"); home != "" {
+		return home
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".codex")
 }

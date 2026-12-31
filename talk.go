@@ -145,6 +145,7 @@ func handle(n note, claude, codex *pane, s *session) reply {
 			if err := codex.start(); err != nil {
 				return reply{"Codex did not start: " + err.Error(), true}
 			}
+			s.touch() // so that --continue finds a chat that was joined
 		}
 		return reply{}
 	}
