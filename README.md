@@ -31,10 +31,13 @@ Go to your project and start duo:
 | `duo` | start a new session |
 | `duo --continue` | open the last session in this folder |
 | `duo --resume` | choose a session from a list |
+| `duo --join="name"` | open a Claude Code or Codex chat that you started without duo |
 
 A new folder asks once whether you trust it. Your answer covers both apps.
 
 An earlier session brings back the two chats that were side by side, even if you switched chats with `/clear`, `/new` or `/resume`. Your chats also stay in `claude --resume` and `codex resume`.
+
+To bring Codex into a chat with Claude Code, or the other way round, exit the app and join the chat by its name or ID. The other app starts next to it and can read what was said before. `duo --join` without a name lists the chats in this folder.
 
 | Key | Action |
 | --- | --- |
