@@ -80,7 +80,7 @@ func joinSession(store, dir, name string) (*session, error) {
 // lists the chats to choose from.
 func chooseChat(chats []savedChat, name string) (savedChat, error) {
 	name = title(name)
-	var found []savedChat
+	var found, similar []savedChat
 	for _, c := range chats {
 		if c.ID == name {
 			return c, nil
@@ -88,6 +88,12 @@ func chooseChat(chats []savedChat, name string) (savedChat, error) {
 		if name != "" && strings.EqualFold(title(c.Title), name) {
 			found = append(found, c)
 		}
+		if bare := noBrackets(name); bare != "" && strings.EqualFold(noBrackets(title(c.Title)), bare) {
+			similar = append(similar, c)
+		}
+	}
+	if len(found) == 0 {
+		found = similar
 	}
 	switch len(found) {
 	case 0:
@@ -101,6 +107,14 @@ func chooseChat(chats []savedChat, name string) (savedChat, error) {
 		return found[0], nil
 	}
 	return savedChat{}, fmt.Errorf("more than one chat is named %q. Join one by its ID:\n\n%s", name, listChats(found))
+}
+
+// noBrackets makes "[name]" the same as "name".
+func noBrackets(s string) string {
+	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		return strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
 }
 
 func listChats(chats []savedChat) string {

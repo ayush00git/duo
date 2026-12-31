@@ -185,6 +185,18 @@ func TestChooseChat(t *testing.T) {
 			t.Errorf("%q: opens %+v, which has no name", name, c)
 		}
 	}
+	bracketed := []savedChat{
+		{chat{ID: "1", Title: "[one]"}, "Claude", time.Unix(1, 0)},
+		{chat{ID: "2", Title: "two"}, "Codex", time.Unix(2, 0)},
+		{chat{ID: "3", Title: "both"}, "Codex", time.Unix(3, 0)},
+		{chat{ID: "4", Title: "[both]"}, "Claude", time.Unix(4, 0)},
+		{chat{ID: "5", Title: "[]"}, "Claude", time.Unix(5, 0)},
+	}
+	for name, want := range map[string]string{"one": "1", "[ONE]": "1", "[two]": "2", "both": "3", "[both]": "4", "[]": "5", "[": "", "[ ]": ""} {
+		if c, err := chooseChat(bracketed, name); c.ID != want || (err == nil) != (want != "") {
+			t.Errorf("%q: got %q, %v", name, c.ID, err)
+		}
+	}
 	many := make([]savedChat, 30)
 	for i := range many {
 		many[i] = savedChat{chat{ID: fmt.Sprintf("id-%02d", i), Title: "same"}, "Codex", time.Unix(int64(i), 0)}
